@@ -11,6 +11,9 @@ const migrationsDir = path.join(__dirname, '../supabase/migrations')
 const migrationFile = readdirSync(migrationsDir).find(name => name.endsWith('_v3_beta_claim_event.sql'))
 assert.ok(migrationFile, 'V3 beta migration exists')
 const migration = readFileSync(path.join(migrationsDir, migrationFile), 'utf8')
+const retryMigrationFile = readdirSync(migrationsDir).find(name => name.endsWith('_v3_beta_rejected_resubmissions.sql'))
+assert.ok(retryMigrationFile, 'V3 retry migration exists')
+const retryMigration = readFileSync(path.join(migrationsDir, retryMigrationFile), 'utf8')
 const scalar = async (sql,args=[]) => Object.values((await db.query(sql,args)).rows[0])[0]
 const row = async id => (await db.query('select * from public.v3_beta_claims where id=$1',[id])).rows[0]
 let serial=0
@@ -61,6 +64,14 @@ before(async()=>{
     alter table storage.objects enable row level security;
   `)
   await db.exec(migration)
+  const historical=await asAnon(()=>submit({player:'migration-history',discord:'migration-history'}))
+  await review(historical.id,'rejected','Historical rejection retained')
+  const historyBefore=await row(historical.id)
+  await db.exec('update public.v3_beta_claim_settings set enabled=false')
+  await db.exec(retryMigration)
+  assert.equal(await scalar('select enabled from public.v3_beta_claim_settings'),false,'Retry migration does not reopen new claims')
+  assert.deepEqual(await row(historical.id),historyBefore,'Existing history is unchanged')
+  await db.exec('update public.v3_beta_claim_settings set enabled=true')
 })
 after(()=>db.close())
 
@@ -120,10 +131,10 @@ test('sharing needs exactly five normalized unique URLs',async()=>{
   await assert.rejects(asAnon(()=>submit({event:'share_fb',links:[...links.slice(0,4),'HTTP://WWW.PROMOTION.EXAMPLE/post-0/#same']})),/Complete and unique/)
 })
 
-test('daily restriction applies independently to normalized Player ID and Discord ID',async()=>{
+test('queued claim holds apply independently to normalized Player ID and Discord ID',async()=>{
   await asAnon(()=>submit({player:'Daily-Player',discord:'Daily.Discord'}))
-  await assert.rejects(asAnon(()=>submit({player:'  DAILY-PLAYER  '})),/active submission/)
-  await assert.rejects(asAnon(()=>submit({discord:' DAILY.DISCORD '})),/active submission/)
+  await assert.rejects(asAnon(()=>submit({player:'  DAILY-PLAYER  '})),/still under review/)
+  await assert.rejects(asAnon(()=>submit({discord:' DAILY.DISCORD '})),/still under review/)
   const links=Array.from({length:5},(_,i)=>`https://new.example/${i}`)
   assert.ok((await asAnon(()=>submit({player:'Daily-Player',discord:'Daily.Discord',event:'share_fb',links}))).id)
 })
@@ -244,7 +255,7 @@ test('Discord claims require valid invite and existing V3 screenshot, prohibit s
   assert.ok((await asAnon(()=>submit(base))).id)
 })
 
-test('manual closure blocks submissions and uploads; reopening restores submissions without deleting data',async()=>{
+test('manual closure blocks new submissions and ordinary uploads; reopening keeps history',async()=>{
   const count=await scalar('select count(*) from public.v3_beta_claims')
   await asAdmin(()=>db.query('update public.v3_beta_claim_settings set enabled=false,updated_at=now() where id=true'))
   assert.equal(await asAnon(()=>scalar('select enabled from public.get_v3_beta_claim_status()')),false)
@@ -263,4 +274,154 @@ test('all privileged V3 routines use an empty search path and helper routines ar
   for(const fn of ['public.lock_v3_beta_claim_writes()','public.guard_v3_beta_claim_review()','public.normalize_v3_beta_proof_url(text)'])
     assert.equal(await scalar("select has_function_privilege('anon',$1,'EXECUTE')",[fn]),false)
   assert.equal(await scalar("select count(*) from pg_trigger where tgrelid='public.v3_beta_claims'::regclass and tgname='v3_beta_claim_write_lock' and not tgisinternal"),1)
+})
+
+const eligibility=v=>asAnon(async()=> (await db.query('select * from public.get_v3_beta_claim_eligibility($1,$2,$3)',[v.player,v.discord,v.event])).rows[0])
+const setOpen=enabled=>asAdmin(()=>db.query('update public.v3_beta_claim_settings set enabled=$1 where id=true',[enabled]))
+async function legacyClaim(v,status,date='2026-01-01') {
+  return (await db.query(`insert into public.v3_beta_claims(reference_code,player_id,nickname,discord_id,event_type,locale,proof_links,status,claim_date,rejection_reason)
+    values($1,$2,$3,$4,$5,'en',$6::jsonb,$7,$8,case when $7='rejected' then 'Fix the proof' end) returning *`,
+    ['V3-'+crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase(),v.player,v.nickname,v.discord,v.event,JSON.stringify(v.links),status,date])).rows[0]
+}
+
+test('all three rejected event types can retry repeatedly while new claims stay closed',async()=>{
+  for(const event of ['share_fb','invite_discord','share_livestream']) {
+    await setOpen(true)
+    const v=values({event})
+    if(event==='share_fb') v.links=Array.from({length:5},(_,i)=>`https://retry.example/${v.player}/${i}`)
+    if(event==='invite_discord') {v.links=[`https://discord.gg/${v.player}`];v.screenshot=await screenshot();await upload(v.screenshot)}
+    let current=await asAnon(()=>submit(v))
+    await setOpen(false)
+    for(let attempt=0;attempt<3;attempt++) {
+      await review(current.id,'rejected','Please fix your proof')
+      assert.deepEqual(await eligibility(v),{allowed:true,reason:'retry',retry_reference:current.reference_code})
+      current=await asAnon(()=>submit(v))
+      assert.equal((await row(current.id)).status,'for_review')
+      assert.equal(await scalar('select enabled from public.v3_beta_claim_settings'),false)
+    }
+    assert.equal(await scalar("select count(*) from public.v3_beta_claims where player_id=$1 and status='rejected'",[v.player]),3)
+  }
+  await setOpen(true)
+})
+
+test('closed retry requires both normalized IDs and the same event, including historical rejections',async()=>{
+  const v=values()
+  const rejected=await legacyClaim(v,'rejected')
+  await setOpen(false)
+  assert.deepEqual(await eligibility({...v,player:` ${v.player.toUpperCase()} `,discord:` ${v.discord.toUpperCase()} `}),{allowed:true,reason:'retry',retry_reference:rejected.reference_code})
+  for(const change of [{player:'stranger'},{discord:'stranger'},{event:'share_fb'}]) {
+    assert.deepEqual(await eligibility({...v,...change}),{allowed:false,reason:'closed',retry_reference:null})
+    await assert.rejects(asAnon(()=>submit({...v,...change})),/New beta claims are currently closed/)
+  }
+  assert.ok((await asAnon(()=>submit(v))).id)
+  await setOpen(true)
+})
+
+test('approved claims block either account identity on every date, while other events remain independent',async()=>{
+  const v=values()
+  await legacyClaim(v,'approved')
+  for(const open of [true,false]) {
+    await setOpen(open)
+    for(const change of [{},{discord:'another-discord'},{player:'another-player'}]) {
+      const candidate={...v,...change,player:` ${change.player||v.player.toUpperCase()} `,discord:` ${change.discord||v.discord.toUpperCase()} `}
+      assert.deepEqual(await eligibility(candidate),{allowed:false,reason:'approved',retry_reference:null})
+      await assert.rejects(asAnon(()=>submit(candidate)),/already been approved/)
+    }
+  }
+  await setOpen(true)
+  const other={...v,event:'share_fb',links:Array.from({length:5},(_,i)=>`https://other-event.example/${v.player}/${i}`)}
+  assert.equal((await eligibility(other)).allowed,true)
+  assert.ok((await asAnon(()=>submit(other))).id)
+})
+
+test('approved claim takes precedence over an older rejected record',async()=>{
+  const v=values()
+  await legacyClaim(v,'rejected','2026-01-01')
+  await legacyClaim(v,'approved','2026-01-02')
+  await setOpen(false)
+  assert.equal((await eligibility(v)).reason,'approved')
+  await assert.rejects(asAnon(()=>submit(v)),/already been approved/)
+  await setOpen(true)
+})
+
+test('current review is retained across days, then rejection immediately allows retry',async()=>{
+  for(const status of ['for_review','pending']) {
+    const v=values()
+    const claim=await legacyClaim(v,status)
+    await setOpen(false)
+    assert.equal((await eligibility(v)).reason,'under_review')
+    await assert.rejects(asAnon(()=>submit(v)),/still under review/)
+    await review(claim.id,'rejected','Correct proof')
+    assert.equal((await eligibility(v)).allowed,true)
+    assert.ok((await asAnon(()=>submit(v))).id)
+  }
+  await setOpen(true)
+})
+
+test('rejected Discord claim permits a private retry upload while closed, with path and ownership checks',async()=>{
+  const v=values({event:'invite_discord',links:['https://discord.gg/retryOwner']})
+  v.screenshot=await screenshot();await upload(v.screenshot)
+  const first=await asAnon(()=>submit(v))
+  await review(first.id,'rejected','Replace screenshot')
+  await setOpen(false)
+  const proof=`retry/${first.reference_code}/${await screenshot()}`
+  await upload(proof)
+  assert.equal((await asAnon(()=>db.query('select * from storage.objects where name=$1',[proof]))).rows.length,0)
+  assert.equal((await asAnon(()=>db.query('delete from storage.objects where name=$1 returning *',[proof]))).rows.length,0)
+  for(const invalid of [proof.replace(first.reference_code,'V3-000000000000'),proof.replace(/\d{4}-\d{2}-\d{2}/,'2020-01-01'),proof.replace('.png','.exe'),'../'+proof])
+    await assert.rejects(upload(invalid),/row-level security/)
+  await assert.rejects(upload(await screenshot()),/row-level security/)
+  await setOpen(true)
+  await assert.rejects(asAnon(()=>submit({event:'invite_discord',links:['https://discord.gg/stranger'],screenshot:proof})),/does not belong/)
+  await setOpen(false)
+  const retry=await asAnon(()=>submit({...v,screenshot:proof}))
+  assert.equal((await row(retry.id)).screenshot_path,proof)
+  await assert.rejects(upload(`retry/${first.reference_code}/${await screenshot()}`),/row-level security/)
+  await review(retry.id,'pending');await review(retry.id,'approved')
+  assert.equal((await eligibility(v)).reason,'approved')
+  await assert.rejects(upload(`retry/${first.reference_code}/${await screenshot()}`),/row-level security/)
+  await setOpen(true)
+})
+
+test('rejected non-invite references cannot authorize screenshot uploads',async()=>{
+  const v=values(),first=await asAnon(()=>submit(v))
+  await review(first.id,'rejected','Correct link')
+  await setOpen(false)
+  await assert.rejects(upload(`retry/${first.reference_code}/${await screenshot()}`),/row-level security/)
+  await setOpen(true)
+})
+
+test('rejected screenshot can be reused after another rejection without uploading again',async()=>{
+  const v=values({event:'invite_discord',links:['https://discord.gg/reuseProof']})
+  v.screenshot=await screenshot();await upload(v.screenshot)
+  const first=await asAnon(()=>submit(v))
+  await review(first.id,'rejected','Correct nickname')
+  await setOpen(false)
+  const second=await asAnon(()=>submit({...v,nickname:'Corrected Nickname'}))
+  await review(second.id,'rejected','Correct again')
+  assert.ok((await asAnon(()=>submit({...v,nickname:'Final Nickname'}))).id)
+  await setOpen(true)
+})
+
+test('admin cannot approve historical queued duplicates for either identity after one approval',async()=>{
+  for(const same of ['player','discord']) {
+    const v=values()
+    const first=await legacyClaim(v,'pending','2026-01-01')
+    const other=values({[same]:` ${v[same].toUpperCase()} `})
+    const second=await legacyClaim(other,'pending','2026-01-02')
+    await review(first.id,'approved')
+    await assert.rejects(review(second.id,'approved'),/already has an approved claim/)
+    assert.equal((await row(second.id)).status,'pending')
+  }
+})
+
+test('eligibility output stays minimal, invalid inputs fail closed and ordinary players cannot change rules',async()=>{
+  const v=values()
+  assert.deepEqual(Object.keys(await eligibility(v)).sort(),['allowed','reason','retry_reference'])
+  for(const change of [{player:null},{player:'a'},{discord:'x\ny'},{event:null},{event:'invalid'}])
+    assert.deepEqual(await eligibility({...v,...change}),{allowed:false,reason:'invalid',retry_reference:null})
+  assert.equal(await asAnon(()=>scalar('select public.can_upload_v3_beta_retry_proof(null)')),false)
+  assert.equal(await scalar("select has_function_privilege('anon','public.get_v3_beta_claim_eligibility(text,text,text)','EXECUTE')"),true)
+  assert.equal(await scalar("select has_table_privilege('anon','public.v3_beta_claims','SELECT')"),false)
+  assert.equal(await scalar("select status from public.v2_beta_claims"),'approved')
 })

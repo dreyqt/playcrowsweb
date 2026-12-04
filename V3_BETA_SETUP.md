@@ -18,30 +18,40 @@ The previous beta promotion mechanics are retained for the new V3 campaign:
 - Invite five users through a personal Discord invite and attach an Invite Tracker screenshot.
 - Livestream V3 gameplay for at least four hours and supply a public stream/replay link.
 
-These conditions require staff review. No automatic in-game fulfillment or new reward quantities were added. Each player/Discord account can have one active claim per event per day in GMT+8. Rejected claims can be corrected and resubmitted.
+These conditions require staff review. No automatic in-game fulfillment or new reward quantities were added. Each player/Discord account can be approved once per event, across all dates. Rejected claims can be corrected and resubmitted repeatedly, including after new claims close. A current **For Review** or **Pending** claim stays in the review queue; players wait for its result before retrying.
 
 ## Administration
 
-Open `/admin/v3-beta-claims` with an existing authorized administrator account. Review new claims as **For Review**, move valid claims to **Pending**, then mark them **Processed** after fulfillment. Rejection requires a reason. The dashboard includes a manual **Open claims / Close claims** control. Closing claims does not remove downloads or historical results.
+Open `/admin/v3-beta-claims` with an existing authorized administrator account. Review new claims as **For Review**, move valid claims to **Pending**, then mark them **Processed** after fulfillment. Rejection requires a reason. The dashboard includes a manual **Open new V3 claims / Close new V3 claims** control. Closing new claims still permits eligible rejected retries and does not remove downloads or historical results.
 
-V3 uses separate `v3_beta_claims`, `v3_beta_claim_settings`, and the private `v3-beta-proofs` bucket. The public status, submission, and results functions are `get_v3_beta_claim_status`, `submit_v3_beta_claim`, and `get_v3_beta_public_results`. Public results expose only the existing Discord/event/status/review-note fields. Player IDs, nicknames, proof links, screenshots, and reference codes remain private.
+V3 uses separate `v3_beta_claims`, `v3_beta_claim_settings`, and the private `v3-beta-proofs` bucket. The public status, eligibility, submission, and results functions are `get_v3_beta_claim_status`, `get_v3_beta_claim_eligibility`, `submit_v3_beta_claim`, and `get_v3_beta_public_results`. Public results expose only the existing Discord/event/status/review-note fields. Player IDs, nicknames, proof links, screenshots, and reference codes are not included in public results. Eligibility returns a rejected reference only after matching both the submitted Player ID and Discord ID for that event.
 
 Historical V2 claims, proofs, settings, and administration remain unchanged. Do not run `V2_BETA_CLAIM_RESET.sql` to open V3. V3 is a beta participation page; it is not added as a payment server.
 
+## Correcting a rejected claim
+
+Rejected results now include **Correct and resubmit**. This returns the player to the selected event's form, clears the old success screen, and requires confirmation again. Existing inputs are retained only when the event and Discord identity match the form currently held in that browser. Other players' private fields and proofs are never fetched from public results. Returning from Results through **Submit Claim** also clears a stale success screen.
+
+The page refreshes status when returning to the form and checks eligibility before uploading a screenshot or submitting. While new claims are closed, the player must enter the **same Player ID and Discord ID** as their rejected claim (case and outer whitespace are ignored), and select the same event. They may correct their nickname and proof. New or unmatched claims remain closed. Approval blocks the same event permanently for either matching identity; rejected history does not override approval. An application already under review is kept in the queue instead of creating concurrent applications.
+
+Rejected Discord claims can upload a replacement screenshot to `retry/<rejected-reference>/<UTC-date>/<uuid>.<extension>`. These uploads remain private and append-only. The server checks the rejected reference, both identities, event, and current eligibility again before accepting the claim. Previously uploaded proof can be reused for the same draft after a failed request or rejection; switching player/Discord invalidates the browser's cached upload.
+
+Every retry creates a new **For Review** record, preserving the original rejection and note. V2 data and existing V3 claims are not reset. The follow-up migration leaves the live open/closed setting unchanged.
+
 ## Deployment order
 
-The migration `supabase/migrations/20261204022152_v3_beta_claim_event.sql` was applied to the live `playcrows-donations` project on **4 December 2026 (Asia/Singapore)**. Live checks confirm V3 claims are enabled, V2 remains closed, and the V3 proof bucket and claim records are private. The migration filename matches the version recorded by the migration service. Do not apply it again to this project.
+The original migration `supabase/migrations/20261204022152_v3_beta_claim_event.sql` was applied to the live `playcrows-donations` project on **4 December 2026 (Asia/Singapore)**. Do not apply that migration again. The December 5 read-only investigation found new V3 claims closed; this repair does not reopen them.
 
-For another environment, apply this migration before deploying the frontend. It creates the separate campaign with claims enabled and keeps the existing V2 campaign unchanged. No donation Edge Function updates are required for this change.
+The retry fix is **local and unpublished**. Apply the new migration **`supabase/migrations/20261204164838_v3_beta_rejected_resubmissions.sql` first**, using the existing Supabase migration workflow, then publish the frontend through the existing Vercel workflow. The CLI-generated filename uses UTC. The new frontend requires its eligibility RPC, and rejected screenshot uploads require the updated storage policy. No donation Edge Function changes or new secrets are needed.
 
-The source files include both public and administrator routes. Deploy the frontend through the repository's existing Vercel workflow after applying the migration. Existing Supabase public environment variables remain the same; no new secrets are needed.
+For a fresh environment, apply the original V3 migration and then the retry migration before publishing the frontend. The original creates the independent campaign; the retry migration preserves its current setting and history.
 
 ## Validation
 
-- Production build and TypeScript checks pass.
-- 19 existing package and event-link checks pass.
-- 22 isolated PostgreSQL checks pass for submissions, daily limits, retries, duplicate proofs, review transitions, permissions, and manual closing/reopening.
-- Browser checks pass on desktop/mobile and all six languages, including all three claim types, results, private screenshot requests, closed/error/loading states, admin access, and navigation. External services were mocked; no real claim, upload, or reward was created during browser testing.
-- Live API checks verify the open status, public results, rejection of invalid submissions, and blocked anonymous access to private claim records.
+- TypeScript and production build checks.
+- `tests/v3-beta-db.cjs`: 32 isolated PostgreSQL checks against both migrations, including repeated rejection retries for all three events, closed-campaign eligibility, permanent approval limits, review guards, private uploads, identity/path checks, permissions, and preserved V2/history/settings.
+- `tests/v3-beta-retry-browser.cjs`: browser regression checks for successful submission → rejected result → corrected retry, ordinary tab reset, same-file reuse, closed/approved/under-review eligibility, private draft clearing, six languages, mobile layout, status failures, and admin wording. All remote requests are mocked or blocked; no real claims or uploads are created.
 
-The three public RPCs intentionally accept anonymous visitors: they expose only the campaign switch, the limited public results, and a validated submission operation. Private tables have no anonymous read/direct-write grants, and admin-only updates use row-level security. Public proof access/deletion is not granted. Routine advisories for these intentional public RPCs were reviewed.
+The database test requires `@electric-sql/pglite`; browser checks require `@playwright/test` and Microsoft Edge. They may be supplied through `NODE_PATH` from an isolated QA installation without changing production dependencies. Run `node --test tests/v3-beta-db.cjs`, `node tests/v3-beta-retry-browser.cjs`, `node node_modules/typescript/bin/tsc --noEmit`, and `npm run build`.
+
+Public RPCs intentionally accept anonymous visitors. The eligibility RPC returns only eligibility, a reason code, and a matching rejected reference; the upload helper returns only a boolean. Private tables have no anonymous read/direct-write grants. Admin review updates retain row-level security and the shared transaction lock. No public proof read/delete access is granted.
