@@ -1,4 +1,24 @@
-# Only public research submissions use invitation authentication.
+# These handlers are stored in the legacy edgefunction directory.
+# Explicit entrypoints keep CLI deployments aligned with the webshop source.
+# Public handlers authenticate and validate requests in their own code.
+[functions.submit-donation]
+entrypoint = "./edgefunction/submit-donation/index.ts"
+verify_jwt = false
+
+[functions.paypal-checkout]
+entrypoint = "./edgefunction/paypal-checkout/index.ts"
+verify_jwt = false
+
+[functions.recover-paypal-payment]
+entrypoint = "./edgefunction/recover-paypal-payment/index.ts"
+verify_jwt = false
+
+# Administrative notifications retain the deployed JWT requirement.
+[functions.update-donation-discord-status]
+entrypoint = "./edgefunction/update-donation-discord-status/index.ts"
+verify_jwt = true
+
+# Public research submissions use invitation authentication.
 # Administrative actions also validate the signed-in user inside the function.
 [functions.research-api]
 verify_jwt = false

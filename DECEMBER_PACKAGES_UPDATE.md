@@ -22,15 +22,21 @@ This event is separate from existing general cumulative rewards and the mount pr
 
 ## Deployment
 
-The source update is local; it has not been published or applied to the live database.
+The December backend update was published to `playcrows-donations` (`hicrkrhhfhvjgpwpifde`) on **25 November 2026 (Asia/Singapore)**. The live webshop already contained the December frontend, but its submission service still used the November catalog. This caused `Invalid gift package.` for every December tier.
 
-Use the existing deployment process during a short checkout maintenance window:
+The live deployment includes both December database migrations and these function versions: `submit-donation` 67, `paypal-checkout` 45, `recover-paypal-payment` 19, and `update-donation-discord-status` 34. Their deployed source matches this repository. Existing JWT settings and environment variables were preserved. This repair did not redeploy the frontend.
+
+The migration service assigned live versions `20261124165924` (`december_packages_and_garuda_bonus`) and `20261124165935` (`lower_december_garuda_threshold`). These correspond to the two local SQL files below; **do not apply those SQL files again to this project**. Check migration names and reconcile these recorded versions before a future CLI database push. No unrelated historical migrations were applied.
+
+For a fresh environment, use this deployment order:
 
 1. Apply `supabase/migrations/20261121172350_december_packages_and_garuda_bonus.sql` if it has not already been applied, then apply `supabase/migrations/20261121175319_lower_december_garuda_threshold.sql`. The original migration remains unchanged for existing installations; the new migration sets $1,500 and updates existing qualifying accounts.
 2. Deploy the four updated functions from `supabase/edgefunction/`: `paypal-checkout`, `submit-donation`, `recover-paypal-payment`, and `update-donation-discord-status`.
 3. Build and deploy the frontend through its existing hosting workflow, then reopen checkout.
 
-The database update is required before the new admin interface is used. Deploying the frontend alone does not install reward tracking or retire old checkout requests. Keep existing environment variables and historical provider credentials; no new secrets are required.
+The database update is required before the new admin interface is used. Deploying the frontend alone does not install reward tracking or retire old checkout requests. `supabase/config.toml` now explicitly points the four donation functions to their sources under `supabase/edgefunction/`, so future CLI function deployments use the correct files. Keep existing environment variables and historical provider credentials; no new secrets are required.
+
+Live validation recognized all five December tiers in both receipt submission and PayPal checkout. Tests deliberately used quantity zero to stop before an order could be created or PayPal contacted. A separate $1,000 submission with EVENT001 x5 and EVENT002 x5 passed package, price, and bonus validation and stopped at the missing-receipt check. No payment, receipt upload, donation record, reward delivery, or Discord message was created by these checks. The database confirms the $1,500 threshold, all five trusted package prices, supplemental Garuda delivery support, and zero probe orders. The 52 targeted handler checks and 18 isolated database checks also passed before deployment. Previous live function sources are backed up in the task workspace.
 
 ## Validation
 
