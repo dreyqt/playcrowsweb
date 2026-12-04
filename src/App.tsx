@@ -30,6 +30,7 @@ import type { PlayCrowsServer } from './server'
 import { PLAYCROWS_SERVERS } from './server'
 import { getEventBonusEntitlement, isEventBonusSelectionValid, type EventBonusOption } from './eventBonus'
 import { useBonusI18n } from './bonusI18n'
+import { V3_BETA, V3_BETA_NAV_LABELS } from './beta/v3Beta'
 
 type InformationTab = 'packages' | 'support' | 'cumulative' | 'mounts'
 
@@ -50,7 +51,7 @@ const INITIAL: FormData = {
 }
 
 function PublicApp() {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const { campaign: mountCampaign, error: mountCampaignError } = useMountPreorderCampaign()
   const { t: bonusText } = useBonusI18n()
   // The merged public shop uses V1; legacy V2 records remain in administration.
@@ -286,7 +287,7 @@ function PublicApp() {
   return (
     <div className="min-h-screen bg-[#0a0b0d] text-[#eee9df]">
       <header className="sticky top-0 z-50 border-b border-[#171a20] bg-[#0a0b0d]">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-4">
+        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <img
               src={CrowLogo}
@@ -306,6 +307,7 @@ function PublicApp() {
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <a href={V3_BETA.path} className="rounded-lg border border-[#a78bfa]/45 bg-[#a78bfa]/10 px-3 py-2 text-xs font-bold text-[#c4b5fd] no-underline hover:bg-[#a78bfa]/20">{V3_BETA_NAV_LABELS[language]}</a>
             <a href="/research" className="rounded-lg border border-[#c9aa68]/35 bg-[#c9aa68]/5 px-3 py-2 text-xs font-bold text-[#c9aa68] no-underline hover:bg-[#c9aa68]/10">Research</a>
             <span className="hidden rounded-lg border border-[#3b414b] bg-[#15181e] px-3 py-2 text-xs font-bold text-[#d9d5cc] sm:inline-block">
               {PLAYCROWS_SERVERS[selectedServer].name}
