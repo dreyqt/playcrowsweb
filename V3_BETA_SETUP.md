@@ -40,18 +40,19 @@ Rejected Discord claims can upload a replacement screenshot to `retry/<rejected-
 
 Every retry creates a new **For Review** record, preserving the original rejection and note. V2 data and existing V3 claims are not reset. The follow-up migration leaves the live open/closed setting unchanged.
 
-## Deployment order
+## Deployment status and order
 
-The original migration `supabase/migrations/20261204022152_v3_beta_claim_event.sql` was applied to the live `playcrows-donations` project on **4 December 2026 (Asia/Singapore)**. Do not apply that migration again. The December 5 read-only investigation found new V3 claims closed; this repair does not reopen them.
+All three V3 migrations are now applied to the live `playcrows-donations` database:
 
-The retry fix and cooldown correction are **local and unpublished**. Apply these migrations in order using the existing Supabase migration workflow, then publish the frontend through the existing Vercel workflow:
+1. `supabase/migrations/20261204022152_v3_beta_claim_event.sql` — original campaign, applied 4 December 2026 (Asia/Singapore).
+2. `supabase/migrations/20261205031821_v3_beta_rejected_resubmissions.sql` — rejected retries, applied 5 December 2026.
+3. `supabase/migrations/20261205031826_v3_beta_24_hour_cooldown.sql` — 24-hour cooldown correction, applied 5 December 2026.
 
-1. `supabase/migrations/20261204164838_v3_beta_rejected_resubmissions.sql`
-2. `supabase/migrations/20261205025853_v3_beta_24_hour_cooldown.sql`
+The follow-up filenames match the versions recorded by the live migration service. Their SQL contents are unchanged from the tested local files. Do not apply them again to this project.
 
-The second migration replaces the earlier permanent approval restriction with the 24-hour cooldown. Deploy both together before publishing the frontend. CLI-generated filenames use UTC. The frontend requires the eligibility RPC, and rejected screenshot uploads require the updated storage policy. No donation Edge Function changes or new secrets are needed.
+The public eligibility API now responds successfully. New claims remain closed, eligible rejected claims can retry, and the cooldown is measured from the submission time of an approved claim. Existing V2 and V3 claim counts were unchanged by deployment. Public visitors still cannot read private claims or proofs.
 
-For a fresh environment, apply `20261204022152_v3_beta_claim_event.sql` first, then both migrations listed above before publishing the frontend. The original creates the independent campaign; the follow-up migrations preserve its current setting and history. As of the December 5 read-only check, only the original migration was applied to the live project.
+For a fresh environment, apply all three migrations in the order above before publishing the frontend. No donation Edge Function changes or new secrets are needed. GitHub publishing remains with the owner; the owner has authorized database updates separately.
 
 ## Validation
 
