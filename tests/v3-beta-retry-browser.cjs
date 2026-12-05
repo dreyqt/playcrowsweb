@@ -145,10 +145,24 @@ async function run(){
       const t=await setup({status:'closed'}),{page,state}=t
       state.eligibility={allowed:false,reason,retry_reference:null}
       await page.goto(base+'/v3-beta');await fill(page,'invite_discord');await submitForm(page)
-      const message=reason==='approved'?'You already have an approved claim for this event.':reason==='closed'?'New claims are closed. Only previously rejected claims can be resubmitted.':'Your claim for this event is still under review. Please wait for its result before submitting again.'
+      const message=reason==='approved'?'This event is on a 24-hour cooldown from the submission time of your approved claim. Please try again after the cooldown ends.':reason==='closed'?'New claims are closed. Only previously rejected claims can be resubmitted.':'Your claim for this event is still under review. Please wait for its result before submitting again.'
       await expect(page.getByText(message,{exact:true})).toBeVisible()
       assert.equal(state.uploads.length,0);assert.equal(state.claims.length,0)
       await close(t,reason+' eligibility prevents uploads and duplicate submissions')
+    }
+    {
+      const t=await setup(),{page,state}=t
+      state.eligibility={allowed:false,reason:'approved',retry_reference:null}
+      await page.goto(base+'/v3-beta');await fill(page,'share_livestream');await submitForm(page)
+      await expect(page.getByText('This event is on a 24-hour cooldown from the submission time of your approved claim. Please try again after the cooldown ends.',{exact:true})).toBeVisible()
+      assert.equal(state.claims.length,0)
+      // Simulate the server reaching the exact cooldown expiry. The browser
+      // must recheck eligibility on retry, without a reload or permanent lock.
+      state.eligibility={allowed:true,reason:'open',retry_reference:null}
+      await submitForm(page)
+      await expect(page.getByRole('heading',{name:'Claim Submitted!',exact:true})).toBeVisible()
+      assert.equal(state.claims.length,1);assert.equal(state.eligibilityCalls.length,2)
+      await close(t,'Expired approval cooldown permits another submission without reloading')
     }
     {
       const t=await setup(),{page,state}=t
@@ -170,6 +184,7 @@ async function run(){
       await page.addInitScript(code=>localStorage.setItem('playcrows-language',code),locale)
       await page.goto(base+'/v3-beta')
       await expect(page.locator('form')).toBeVisible()
+      await expect(page.locator('form')).toContainText('24')
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
       await page.locator('nav button').nth(1).click()
       const retry=page.locator('tbody button')

@@ -14,6 +14,9 @@ const migration = readFileSync(path.join(migrationsDir, migrationFile), 'utf8')
 const retryMigrationFile = readdirSync(migrationsDir).find(name => name.endsWith('_v3_beta_rejected_resubmissions.sql'))
 assert.ok(retryMigrationFile, 'V3 retry migration exists')
 const retryMigration = readFileSync(path.join(migrationsDir, retryMigrationFile), 'utf8')
+const cooldownMigrationFile = readdirSync(migrationsDir).find(name=>name.endsWith('_v3_beta_24_hour_cooldown.sql'))
+assert.ok(cooldownMigrationFile,'V3 cooldown correction exists')
+const cooldownMigration = readFileSync(path.join(migrationsDir,cooldownMigrationFile),'utf8')
 const scalar = async (sql,args=[]) => Object.values((await db.query(sql,args)).rows[0])[0]
 const row = async id => (await db.query('select * from public.v3_beta_claims where id=$1',[id])).rows[0]
 let serial=0
@@ -69,6 +72,7 @@ before(async()=>{
   const historyBefore=await row(historical.id)
   await db.exec('update public.v3_beta_claim_settings set enabled=false')
   await db.exec(retryMigration)
+  await db.exec(cooldownMigration)
   assert.equal(await scalar('select enabled from public.v3_beta_claim_settings'),false,'Retry migration does not reopen new claims')
   assert.deepEqual(await row(historical.id),historyBefore,'Existing history is unchanged')
   await db.exec('update public.v3_beta_claim_settings set enabled=true')
@@ -278,10 +282,10 @@ test('all privileged V3 routines use an empty search path and helper routines ar
 
 const eligibility=v=>asAnon(async()=> (await db.query('select * from public.get_v3_beta_claim_eligibility($1,$2,$3)',[v.player,v.discord,v.event])).rows[0])
 const setOpen=enabled=>asAdmin(()=>db.query('update public.v3_beta_claim_settings set enabled=$1 where id=true',[enabled]))
-async function legacyClaim(v,status,date='2026-01-01') {
-  return (await db.query(`insert into public.v3_beta_claims(reference_code,player_id,nickname,discord_id,event_type,locale,proof_links,status,claim_date,rejection_reason)
-    values($1,$2,$3,$4,$5,'en',$6::jsonb,$7,$8,case when $7='rejected' then 'Fix the proof' end) returning *`,
-    ['V3-'+crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase(),v.player,v.nickname,v.discord,v.event,JSON.stringify(v.links),status,date])).rows[0]
+async function legacyClaim(v,status,date=null,age='0 seconds') {
+  return (await db.query(`insert into public.v3_beta_claims(reference_code,player_id,nickname,discord_id,event_type,locale,proof_links,status,claim_date,rejection_reason,created_at)
+    values($1,$2,$3,$4,$5,'en',$6::jsonb,$7,coalesce($8::date,((now()-$9::interval) at time zone 'Asia/Singapore')::date),case when $7='rejected' then 'Fix the proof' end,now()-$9::interval) returning *`,
+    ['V3-'+crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase(),v.player,v.nickname,v.discord,v.event,JSON.stringify(v.links),status,date,age])).rows[0]
 }
 
 test('all three rejected event types can retry repeatedly while new claims stay closed',async()=>{
@@ -317,7 +321,7 @@ test('closed retry requires both normalized IDs and the same event, including hi
   await setOpen(true)
 })
 
-test('approved claims block either account identity on every date, while other events remain independent',async()=>{
+test('recent approved claims block either identity during cooldown, while other events remain independent',async()=>{
   const v=values()
   await legacyClaim(v,'approved')
   for(const open of [true,false]) {
@@ -325,7 +329,7 @@ test('approved claims block either account identity on every date, while other e
     for(const change of [{},{discord:'another-discord'},{player:'another-player'}]) {
       const candidate={...v,...change,player:` ${change.player||v.player.toUpperCase()} `,discord:` ${change.discord||v.discord.toUpperCase()} `}
       assert.deepEqual(await eligibility(candidate),{allowed:false,reason:'approved',retry_reference:null})
-      await assert.rejects(asAnon(()=>submit(candidate)),/already been approved/)
+      await assert.rejects(asAnon(()=>submit(candidate)),/24-hour cooldown/)
     }
   }
   await setOpen(true)
@@ -340,7 +344,7 @@ test('approved claim takes precedence over an older rejected record',async()=>{
   await legacyClaim(v,'approved','2026-01-02')
   await setOpen(false)
   assert.equal((await eligibility(v)).reason,'approved')
-  await assert.rejects(asAnon(()=>submit(v)),/already been approved/)
+  await assert.rejects(asAnon(()=>submit(v)),/24-hour cooldown/)
   await setOpen(true)
 })
 
@@ -403,14 +407,14 @@ test('rejected screenshot can be reused after another rejection without uploadin
   await setOpen(true)
 })
 
-test('admin cannot approve historical queued duplicates for either identity after one approval',async()=>{
+test('admin cannot approve queued duplicates submitted inside the same 24-hour period',async()=>{
   for(const same of ['player','discord']) {
     const v=values()
     const first=await legacyClaim(v,'pending','2026-01-01')
     const other=values({[same]:` ${v[same].toUpperCase()} `})
     const second=await legacyClaim(other,'pending','2026-01-02')
     await review(first.id,'approved')
-    await assert.rejects(review(second.id,'approved'),/already has an approved claim/)
+    await assert.rejects(review(second.id,'approved'),/within the same 24-hour submission cooldown/)
     assert.equal((await row(second.id)).status,'pending')
   }
 })
@@ -424,4 +428,111 @@ test('eligibility output stays minimal, invalid inputs fail closed and ordinary 
   assert.equal(await scalar("select has_function_privilege('anon','public.get_v3_beta_claim_eligibility(text,text,text)','EXECUTE')"),true)
   assert.equal(await scalar("select has_table_privilege('anon','public.v3_beta_claims','SELECT')"),false)
   assert.equal(await scalar("select status from public.v2_beta_claims"),'approved')
+})
+
+test('24-hour boundary denies 23:59:59 and permits exactly 24:00:00 and later',async()=>{
+  // One transaction fixes now() so the exact boundary is deterministic.
+  await db.exec('begin')
+  try {
+    for(const [age,allowed] of [['23 hours 59 minutes 59 seconds',false],['24 hours',true],['24 hours 1 second',true]]) {
+      const v=values()
+      const old=await legacyClaim(v,'approved',null,age)
+      assert.equal((await eligibility(v)).allowed,allowed,age)
+      if(allowed) {
+        const next=await asAnon(()=>submit(v))
+        await review(next.id,'pending');await review(next.id,'approved')
+        assert.equal((await row(old.id)).status,'approved','Earlier reward history preserved')
+        assert.equal((await eligibility(v)).reason,'approved','New approved claim starts its own 24-hour window')
+      }
+    }
+  } finally {await db.exec('rollback')}
+})
+
+test('old approval is not a permanent ban and mutable review timestamps do not restart the cooldown',async()=>{
+  for(const same of ['player','discord']) {
+    const v=values()
+    const old=await legacyClaim(v,'approved',null,'30 hours')
+    assert.ok(new Date(old.updated_at)>new Date(old.created_at),'Legacy review time is later than submission')
+    const candidate=values({[same]:` ${v[same].toUpperCase()} `})
+    assert.equal((await eligibility(candidate)).allowed,true)
+    assert.ok((await asAnon(()=>submit(candidate))).id)
+  }
+})
+
+test('a different claim date does not bypass an unexpired 24-hour cooldown',async()=>{
+  const v=values()
+  const yesterday=await scalar("select ((now() at time zone 'Asia/Singapore')::date-1)::text")
+  await legacyClaim(v,'approved',yesterday,'1 hour')
+  assert.equal((await eligibility(v)).reason,'approved')
+  await assert.rejects(asAnon(()=>submit(v)),/24-hour cooldown/)
+})
+
+test('expiry permits a new claim only while new claims are open',async()=>{
+  const v=values()
+  await legacyClaim(v,'approved',null,'30 hours')
+  await setOpen(false)
+  assert.deepEqual(await eligibility(v),{allowed:false,reason:'closed',retry_reference:null})
+  await assert.rejects(asAnon(()=>submit(v)),/New beta claims are currently closed/)
+  await setOpen(true)
+  assert.ok((await asAnon(()=>submit(v))).id)
+})
+
+test('rejection before a later approval cannot be reused to evade closed new claims after cooldown',async()=>{
+  const v=values()
+  await legacyClaim(v,'rejected',null,'72 hours')
+  await legacyClaim(v,'approved',null,'48 hours')
+  await setOpen(false)
+  assert.deepEqual(await eligibility(v),{allowed:false,reason:'closed',retry_reference:null})
+  await assert.rejects(asAnon(()=>submit(v)),/New beta claims are currently closed/)
+  await setOpen(true)
+})
+
+test('a newer rejection after an expired approval can retry immediately while closed',async()=>{
+  const v=values()
+  await legacyClaim(v,'approved',null,'48 hours')
+  const rejected=await legacyClaim(v,'rejected',null,'1 minute')
+  await setOpen(false)
+  assert.deepEqual(await eligibility(v),{allowed:true,reason:'retry',retry_reference:rejected.reference_code})
+  assert.ok((await asAnon(()=>submit(v))).id)
+  await setOpen(true)
+})
+
+test('a rejected attempt cannot cancel the cooldown from a different recent approved claim',async()=>{
+  const v=values()
+  await legacyClaim(v,'approved',null,'20 hours')
+  await legacyClaim(v,'rejected',null,'1 minute')
+  assert.equal((await eligibility(v)).reason,'approved')
+  await assert.rejects(asAnon(()=>submit(v)),/24-hour cooldown/)
+})
+
+test('Discord screenshot upload eligibility follows expired approvals and current rejected retries',async()=>{
+  const v=values({event:'invite_discord',links:['https://discord.gg/expiredCooldown']})
+  const consumed=await legacyClaim(v,'rejected',null,'72 hours')
+  await legacyClaim(v,'approved',null,'48 hours')
+  await setOpen(false)
+  await assert.rejects(upload(`retry/${consumed.reference_code}/${await screenshot()}`),/row-level security/)
+  const current=await legacyClaim(v,'rejected',null,'1 minute')
+  const proof=`retry/${current.reference_code}/${await screenshot()}`
+  await upload(proof)
+  assert.ok((await asAnon(()=>submit({...v,screenshot:proof}))).id)
+  assert.equal((await asAnon(()=>db.query('select * from storage.objects where name=$1',[proof]))).rows.length,0)
+  await setOpen(true)
+})
+
+test('separate claim periods can both be approved, including out-of-order staff review',async()=>{
+  for(const reverse of [false,true]) {
+    const v=values()
+    const first=await legacyClaim(v,'pending',null,'72 hours')
+    const second=await legacyClaim(v,'pending',null,'24 hours')
+    const ordered=reverse?[second,first]:[first,second]
+    for(const claim of ordered)assert.equal((await review(claim.id,'approved')).status,'approved')
+  }
+})
+
+test('out-of-order approval cannot bypass the 24-hour limit for historical duplicate claims',async()=>{
+  const v=values()
+  const older=await legacyClaim(v,'pending','2026-01-01','23 hours')
+  const newer=await legacyClaim(v,'pending','2026-01-02','1 hour')
+  await review(newer.id,'approved')
+  await assert.rejects(review(older.id,'approved'),/24-hour submission cooldown/)
 })
