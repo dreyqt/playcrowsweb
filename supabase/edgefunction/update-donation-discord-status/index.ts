@@ -321,12 +321,12 @@ Deno.serve(async request => {
     timestamp: donation.created_at,
   }
 
-  if (packageId.startsWith('boosting-')) {
+  if (donation.cumulative_credit_usd != null || packageId.startsWith('boosting-')) {
     const quantity = donation.package_quantity ?? 1
     const credit = donation.cumulative_credit_usd ?? getCumulativeCreditUsd(server, packageId, Number(donation.selected_package_amount), quantity)
     ;(embed.fields as Array<Record<string, unknown>>).push({
       name: 'Cumulative Credit (USD)',
-      value: `${formatDiscordMoney('USD', Number(credit))}${server === 'v2' ? ' · V2 2× Boosting value' : ''}\n${donation.status === 'rejected' ? 'Rejected order: do not credit.' : 'Credited after payment verification.'}`,
+      value: `${formatDiscordMoney('USD', Number(credit))}${server === 'v2' && packageId.startsWith('boosting-') ? ' · V2 2× Boosting value' : ''}\n${donation.status === 'rejected' ? 'Rejected order: do not credit.' : 'Credited after payment verification.'}`,
       inline: false,
     })
     const bonusRewards = getBoostingBonusRewards(packageId, quantity)

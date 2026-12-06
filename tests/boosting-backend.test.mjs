@@ -9,7 +9,7 @@ function load(name, names = [], overrides = {}) {
   const source = readFileSync(new URL(`../supabase/edgefunction/${name}/index.ts`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export default /gm, 'const app = ')
   const sandbox = {
-    Date, Request, Response, File, FormData, btoa, crypto, TextEncoder,
+    Date: class extends Date { static now() { return Date.parse('2026-11-06T00:00:00Z') } }, Request, Response, File, FormData, btoa, crypto, TextEncoder,
     console: { error() {}, warn() {}, log() {} },
     Deno: { env: { get: () => 'local-test-value' } },
     withSupabase: (_config, handler) => handler,

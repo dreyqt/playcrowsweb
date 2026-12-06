@@ -2,9 +2,13 @@ import { createClient } from 'npm:@supabase/supabase-js@^2'
 
 // Keep these rules synchronized with the Boosting migration and giftPackageData.ts.
 // Cumulative credit is not a payment amount or an event-selection entitlement.
-function getCumulativeCreditUsd(server: 'v1' | 'v2', packageId: string, packageAmount: number, quantity: number) {
+function getCumulativeCreditUsd(server: 'v1' | 'v2', packageId: string, packageAmount: number, quantity: number, eventTime?: number) {
   const isBoosting = ['boosting-50', 'boosting-200', 'boosting-500', 'boosting-1000'].includes(packageId)
-  return Math.round(packageAmount * quantity * (server === 'v2' && isBoosting ? 2 : 1) * 100) / 100
+  // Full listed value determines credit; the database trigger independently enforces it.
+  // An explicit server/provider timestamp is required so historical fallbacks stay unchanged.
+  const eventActive = server === 'v1' && eventTime !== undefined &&
+    eventTime >= Date.parse('2026-12-06T04:00:00.000Z') && eventTime < Date.parse('2026-12-07T04:00:00.000Z')
+  return Math.round(packageAmount * quantity * (eventActive ? 4 : server === 'v2' && isBoosting ? 2 : 1) * 100) / 100
 }
 
 function getBoostingBonusRewards(packageId: string, quantity: number): Array<{ name: string; quantity: number }> {
@@ -265,7 +269,7 @@ export default {
       const { data: donation, error: insertError } = await adminClient.from('donations').insert({
         server, player_id: custom.playerId, username: custom.username, currency: 'USD', amount: totalPaid,
         selected_package_amount: recoveredPackage.amount, selected_package_id: recoveredPackage.id, selected_package_title: recoveredPackage.title,
-        cumulative_credit_usd: getCumulativeCreditUsd(server, recoveredPackage.id, recoveredPackage.amount, description.quantity),
+        cumulative_credit_usd: getCumulativeCreditUsd(server, recoveredPackage.id, recoveredPackage.amount, description.quantity, captureTimestamp),
         boosting_bonus_rewards: getBoostingBonusRewards(recoveredPackage.id, description.quantity),
         package_quantity: description.quantity, additional_notes: 'Recovered from a completed PayPal checkout after the customer closed the Donation Center before final submission.',
         payment_method: 'paypal', paypal_order_id: String(order.id), paypal_capture_id: String(capture.id), paypal_payment_status: 'COMPLETED',

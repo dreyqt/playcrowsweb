@@ -11,6 +11,7 @@ import {
 } from './components/steps'
 import { GiftPackages } from './components/GiftPackages'
 import { CumulativeRewards } from './components/CumulativeRewards'
+import { V1EventNotice } from './components/V1EventNotice'
 import { MountPreorder } from './components/MountPreorder'
 import { MountPreorderPromo } from './components/MountPreorderPromo'
 import { useMountPreorderCampaign } from './lib/useMountPreorderCampaign'
@@ -19,6 +20,7 @@ import {
   EARLY_PROMO_CODE,
   isEarlyPromoActive,
   isPackageEligibleForPromo,
+  isPromoPaymentEligible,
   normalizePromoCode,
   type PromoApplyResult,
 } from './promo'
@@ -83,7 +85,8 @@ function PublicApp() {
      */
     if (
       'amount' in partial ||
-      'packageQuantity' in partial
+      'packageQuantity' in partial ||
+      partial.paymentMethod === 'paypal'
     ) {
       setAppliedPromoCode(null)
     }
@@ -182,6 +185,11 @@ function PublicApp() {
       }
     }
 
+    if (!isPromoPaymentEligible(form.paymentMethod)) {
+      setAppliedPromoCode(null)
+      return { success: false, message: t('promoPayPalExcluded') }
+    }
+
     if (
       !isPackageEligibleForPromo(
         selectedServer!,
@@ -227,13 +235,16 @@ function PublicApp() {
     if (
       appliedPromoCode &&
       selectedServer &&
-      !isEarlyPromoActive(selectedServer) &&
-      !(form.paymentMethod === 'paypal' && form.paypalPaymentStatus === 'COMPLETED')
+      !isEarlyPromoActive(selectedServer)
     ) {
-      setAppliedPromoCode(null)
       setSubmitError(
         t('promoExpiredReview')
       )
+      return
+    }
+
+    if (appliedPromoCode && !isPromoPaymentEligible(form.paymentMethod)) {
+      setSubmitError(t('promoPayPalExcluded'))
       return
     }
 
@@ -497,7 +508,7 @@ function PublicApp() {
                   )}
 
                 {activeTab === 'cumulative' && (
-                  <CumulativeRewards server={selectedServer} />
+                  <div className="space-y-6"><V1EventNotice server={selectedServer} /><CumulativeRewards server={selectedServer} /></div>
                 )}
               </>
             )}

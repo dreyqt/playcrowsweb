@@ -8,7 +8,7 @@ import vm from 'node:vm'
 function load(name, names = ['app'], overrides = {}) {
   const source = readFileSync(new URL(`../supabase/edgefunction/${name}/index.ts`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export default /gm, 'const app = ')
-  const sandbox = { Date, Request, Response, File, FormData, btoa, crypto, TextEncoder,
+  const sandbox = { Date: class extends Date { static now() { return Date.parse('2026-11-06T00:00:00Z') } }, Request, Response, File, FormData, btoa, crypto, TextEncoder,
     console: { error() {}, warn() {}, log() {} }, Deno: { env: { get: () => 'local-test' } },
     withSupabase: (_options, handler) => handler,
     fetch: async () => assert.fail('Unexpected external request'), ...overrides }
@@ -196,16 +196,17 @@ test('administrator recovery resolves all December tiers with their original qua
   }
 })
 
-test('December notification identifies the package without inventing Boosting bonuses', async () => {
+test('December notification shows recorded 4× cumulative credit without inventing Boosting bonuses', async () => {
   let payload
   const { sendDiscordDonationNotification } = load('submit-donation', ['sendDiscordDonationNotification'], {
     fetch: async (_url, options) => { payload = JSON.parse(options.body); return Response.json({ id: 'local-message' }) },
   })
   await sendDiscordDonationNotification({ webhookUrl: 'https://local.test/notice', adminDashboardUrl: 'https://local.test/admin',
-    donation: { referenceCode: 'REF', createdAt: '2026-11-06' }, server: 'v1', playerId: 'PLAYER', username: 'Character',
+    donation: { referenceCode: 'REF', createdAt: '2026-12-06', cumulativeCreditUsd: 4000 }, server: 'v1', playerId: 'PLAYER', username: 'Character',
     currency: 'USD', finalAmount: 1000, selectedPackageId: 'december-supply-1000', selectedPackageTitle: 'DECEMBER PACKAGE',
     selectedPackageAmount: 1000, packageQuantity: 1, paymentMethod: 'paypal', additionalNotes: '', eventBonusSelections: [], receipt: null })
   const fields = payload.embeds[0].fields
   assert.match(fields.find(field => field.name === 'Package').value, /December Package/)
+  assert.match(fields.find(field => field.name === 'Cumulative Credit (USD)').value, /\$4,000/)
   assert.equal(fields.some(field => field.name.includes('Boosting')), false)
 })

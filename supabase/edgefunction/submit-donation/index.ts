@@ -2,9 +2,13 @@ import { withSupabase } from 'npm:@supabase/server@^1'
 
 // Keep these rules synchronized with the Boosting migration and giftPackageData.ts.
 // Cumulative credit is not a payment amount or an event-selection entitlement.
-function getCumulativeCreditUsd(server: 'v1' | 'v2', packageId: string, packageAmount: number, quantity: number) {
+function getCumulativeCreditUsd(server: 'v1' | 'v2', packageId: string, packageAmount: number, quantity: number, eventTime?: number) {
   const isBoosting = ['boosting-50', 'boosting-200', 'boosting-500', 'boosting-1000'].includes(packageId)
-  return Math.round(packageAmount * quantity * (server === 'v2' && isBoosting ? 2 : 1) * 100) / 100
+  // Full listed value determines credit; the database trigger independently enforces it.
+  // An explicit server/provider timestamp is required so historical fallbacks stay unchanged.
+  const eventActive = server === 'v1' && eventTime !== undefined &&
+    eventTime >= Date.parse('2026-12-06T04:00:00.000Z') && eventTime < Date.parse('2026-12-07T04:00:00.000Z')
+  return Math.round(packageAmount * quantity * (eventActive ? 4 : server === 'v2' && isBoosting ? 2 : 1) * 100) / 100
 }
 
 function getBoostingBonusRewards(packageId: string, quantity: number): Array<{ name: string; quantity: number }> {
@@ -221,11 +225,11 @@ async function sendDiscordDonationNotification(options: {
     timestamp: donation.createdAt,
   }
 
-  if (selectedPackageId.startsWith('boosting-')) {
+  if (donation.cumulativeCreditUsd != null || selectedPackageId.startsWith('boosting-')) {
     const credit = donation.cumulativeCreditUsd ?? getCumulativeCreditUsd(server, selectedPackageId, selectedPackageAmount, packageQuantity)
     ;(embed.fields as Array<Record<string, unknown>>).push({
       name: 'Cumulative Credit (USD)',
-      value: `${formatDiscordMoney('USD', credit)}${server === 'v2' ? ' · V2 2× Boosting value' : ''}\nCredited after payment verification.`,
+      value: `${formatDiscordMoney('USD', credit)}${server === 'v2' && selectedPackageId.startsWith('boosting-') ? ' · V2 2× Boosting value' : ''}\nCredited after payment verification.`,
       inline: false,
     })
     const bonusRewards = getBoostingBonusRewards(selectedPackageId, packageQuantity)
@@ -455,6 +459,22 @@ const EARLY_PROMO_DISCOUNT_PERCENT = 10
 const EARLY_PROMO_END_TIMESTAMP = Date.parse(
   '2026-09-27T16:00:00.000Z'
 )
+
+// V1 December 6–7 sale: noon-to-noon GMT+8. Keep historical WEEKEND10
+// constants above for verification of previously captured PayPal payments.
+const V1_VOUCHER_CODE = 'V1DEC50'
+const V1_VOUCHER_DISCOUNT_PERCENT = 50
+const V1_VOUCHER_START_TIMESTAMP = Date.parse('2026-12-06T04:00:00.000Z')
+const V1_VOUCHER_END_TIMESTAMP = Date.parse('2026-12-07T04:00:00.000Z')
+
+function getV1VoucherError(server: PlayCrowsServer, paymentMethod: string, now = Date.now()): string | null {
+  if (server !== 'v1') return 'V1DEC50 is available for PlayCrows V1 only.'
+  if (paymentMethod === 'paypal') return 'V1DEC50 is not available with PayPal. Choose another payment method.'
+  if (!ALLOWED_PAYMENT_METHODS.has(paymentMethod)) return 'Invalid payment method.'
+  if (now < V1_VOUCHER_START_TIMESTAMP) return 'The V1DEC50 promotion has not started yet.'
+  if (now >= V1_VOUCHER_END_TIMESTAMP) return 'The V1DEC50 promotion has expired.'
+  return null
+}
 
 
 const CURRENCY_RATES_FROM_USD: Record<string, number> = {
@@ -690,6 +710,12 @@ export default {
       const receipt = formData.get('receipt')
 
       if (!server) return errorResponse('Please select a valid PlayCrows server.')
+      // Reject unsupported voucher/server/payment combinations before any
+      // receipt storage, provider calls, or donation creation.
+      if (promoCode === V1_VOUCHER_CODE) {
+        const voucherError = getV1VoucherError(server, paymentMethod)
+        if (voucherError) return errorResponse(voucherError)
+      }
       // Preserve submission of provider-verified historical payments; new manual
       // V2 checkouts must use V1 after the merge. Verification still runs below.
       if (server === 'v2' && paymentMethod !== 'paypal' && paymentMethod !== 'paddle') {
@@ -870,7 +896,15 @@ export default {
       let appliedPromoCode: string | null = null
       let discountPercent = 0
 
-      if (promoCode) {
+      if (promoCode === V1_VOUCHER_CODE) {
+        // Recheck after catalog validation in case the deadline passed while
+        // this request was waiting. Package credit remains at full list price.
+        const voucherError = getV1VoucherError(server, paymentMethod)
+        if (voucherError) return errorResponse(voucherError)
+        finalAmount = roundMoney(expectedAmountUsd * currencyRate * (1 - V1_VOUCHER_DISCOUNT_PERCENT / 100))
+        appliedPromoCode = V1_VOUCHER_CODE
+        discountPercent = V1_VOUCHER_DISCOUNT_PERCENT
+      } else if (promoCode) {
         if (promoCode !== EARLY_PROMO_CODE) {
           return errorResponse('Invalid redeem code.')
         }
@@ -1047,6 +1081,18 @@ export default {
         }
       }
 
+      // Bind manual credit to the actual server submission time, including boundary crossings
+      // during receipt upload. Provider payments retain their original verified capture time.
+      const submissionTime = Date.now()
+      if (appliedPromoCode === V1_VOUCHER_CODE) {
+        const voucherError = getV1VoucherError(server, paymentMethod, submissionTime)
+        if (voucherError) {
+          if (receiptPath) await context.supabaseAdmin.storage.from('payment-receipts').remove([receiptPath])
+          return errorResponse(voucherError)
+        }
+      }
+      const creditTime = paymentMethod === 'paypal' ? Date.parse(paypalVerifiedAt ?? '')
+        : paymentMethod === 'paddle' ? Date.parse(paddleVerifiedAt ?? '') : submissionTime
       const recordedCurrency = paymentMethod === 'paypal' ? 'USD' : currency
       const recordedAmount = paymentMethod === 'paypal' ? expectedPayPalAmountUsd : finalAmount
 
@@ -1054,6 +1100,7 @@ export default {
         .from('donations')
         .insert({
           server,
+          created_at: new Date(submissionTime).toISOString(),
           player_id: playerId,
           username,
           currency: recordedCurrency,
@@ -1062,7 +1109,7 @@ export default {
           selected_package_id: selectedPackageId,
           selected_package_title: selectedPackage.title,
           package_quantity: packageQuantity,
-          cumulative_credit_usd: getCumulativeCreditUsd(server, selectedPackageId, selectedPackage.amount, packageQuantity),
+          cumulative_credit_usd: getCumulativeCreditUsd(server, selectedPackageId, selectedPackage.amount, packageQuantity, creditTime),
           boosting_bonus_rewards: getBoostingBonusRewards(selectedPackageId, packageQuantity),
           additional_notes: additionalNotes || null,
           event_bonus_selections: eventBonusSelections.map(selection => ({

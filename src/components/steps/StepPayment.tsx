@@ -15,9 +15,12 @@ import {
   getDiscountedPackageAmount,
   getPackageAmountInCurrency,
   isEarlyPromoActive,
+  isPromoPaymentEligible,
+  useEarlyPromoActive,
   type PromoApplyResult,
 } from '../../promo'
 import { Btn, Card } from '../ui'
+import { V1EventNotice, V1CumulativeEstimate } from '../V1EventNotice'
 import {
   CheckIcon,
   PayPalIcon,
@@ -355,9 +358,26 @@ export function StepPayment({
     useState<'success' | 'error' | ''>('')
 
   const amtDisplay = displayAmount(data)
+  const promoActive = useEarlyPromoActive(server)
+  const promoRequested = appliedPromoCode === EARLY_PROMO_CODE
   const promoApplied =
-    appliedPromoCode === EARLY_PROMO_CODE &&
-    (isEarlyPromoActive(server) || data.paypalPaymentStatus === 'COMPLETED')
+    promoRequested && promoActive && isPromoPaymentEligible(data.paymentMethod)
+
+  useEffect(() => {
+    if (!promoActive) {
+      setPromoMessage('')
+      setPromoMessageType('')
+    }
+  }, [promoActive])
+
+  const continuePayment = () => {
+    if (promoRequested && !isEarlyPromoActive(server)) {
+      setPromoMessage(t('promoExpiredReview'))
+      setPromoMessageType('error')
+      return
+    }
+    onNext()
+  }
 
   const packageQuantity = Math.max(1, Math.floor(Number(data.packageQuantity) || 1))
 
@@ -442,6 +462,8 @@ export function StepPayment({
         </p>
       </div>
 
+      <V1EventNotice server={server} compact />
+
       {/* Order Summary */}
       <Card className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
         <div className="flex flex-wrap gap-6">
@@ -507,8 +529,10 @@ export function StepPayment({
         </div>
       </Card>
 
+      <V1CumulativeEstimate server={server} amount={selectedPackageAmount} quantity={packageQuantity} />
+
       {/* Redeem Code */}
-      {(server === 'v1' || server === 'v2') && (
+      {server === 'v1' && (
       <Card className="p-5">
         <div className="flex flex-col gap-4">
           <div>
@@ -519,6 +543,7 @@ export function StepPayment({
             <p className="mt-1 text-xs leading-5 text-[#77746e]">
               {t('redeemDesc')}
             </p>
+            <p className="mt-2 text-xs font-semibold leading-5 text-[#c9aa68]">{t('promoPaymentMethods')}</p>
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -537,11 +562,11 @@ export function StepPayment({
                 }
               }}
               placeholder={t('enterRedeem')}
-              disabled={promoApplied || confirmationPending}
+              disabled={promoRequested || confirmationPending}
               className="min-h-11 flex-1 rounded-lg border border-[#3b414b] bg-[#0d0f13] px-3 text-sm font-semibold uppercase tracking-wider text-[#eee9df] outline-none transition focus:border-[#c9aa68] disabled:cursor-not-allowed disabled:opacity-70"
             />
 
-            {promoApplied ? (
+            {promoRequested ? (
               <button
                 type="button"
                 onClick={removeCode}
@@ -594,9 +619,9 @@ export function StepPayment({
             )
           )}
 
-          {!isEarlyPromoActive(server) && (
-            <div className="text-xs text-[#ef4444]">
-              {t('earlyPromotionEnded')}
+          {!promoActive && (
+            <div role="alert" className="text-xs text-[#ef4444]">
+              {t(promoRequested ? 'promoExpiredReview' : 'earlyPromotionEnded')}
             </div>
           )}
         </div>
@@ -614,6 +639,14 @@ export function StepPayment({
               key={method.id}
               disabled={confirmationPending}
               onClick={() => {
+                if (method.id === 'paypal') {
+                  onRemovePromoCode()
+                  setPromoMessage(t('promoPayPalExcluded'))
+                  setPromoMessageType('')
+                } else {
+                  setPromoMessage('')
+                  setPromoMessageType('')
+                }
                 onUpdate({
                   paymentMethod: method.id,
                   ...(method.id === 'paypal' ? { currency: 'USD' as const } : {}),
@@ -735,7 +768,7 @@ export function StepPayment({
               server={server}
               data={data}
               selectedPackageId={selectedPackageId}
-              promoCode={promoApplied ? EARLY_PROMO_CODE : null}
+              promoCode={null}
               onCompleted={completePayPalPayment}
               onConfirmationPending={setConfirmationPending}
             />
@@ -889,8 +922,8 @@ export function StepPayment({
         </Btn>
 
         <Btn
-          onClick={onNext}
-          disabled={!data.paymentMethod || (data.paymentMethod === 'paypal' && data.paypalPaymentStatus !== 'COMPLETED')}
+          onClick={continuePayment}
+          disabled={!data.paymentMethod || (promoRequested && !promoApplied) || (data.paymentMethod === 'paypal' && data.paypalPaymentStatus !== 'COMPLETED')}
         >
           {data.paymentMethod === 'paypal' ? bonusText('continueBonus') : t('continueReceipt')}
         </Btn>

@@ -1359,7 +1359,7 @@ const openReceipt = async () => {
                     </td>
                     <td className="px-3 py-4 align-middle font-semibold">
                       <div>{formatMoney(donation.currency, donation.amount)}</div>
-                      {donation.selected_package_id?.startsWith('boosting-') && getCumulativeCreditUsd(donation) !== null && (
+                      {getCumulativeCreditUsd(donation) !== null && (
                         <div className="mt-1 text-[10px] font-medium text-[#c9aa68]">Cumulative: {formatMoney('USD', getCumulativeCreditUsd(donation)!)}</div>
                       )}
                       {donation.promo_code && Number(donation.discount_percent) > 0 && (

@@ -15,12 +15,14 @@ import {
   formatCurrencyAmount,
   getDiscountedPackageAmount,
   getPackageAmountInCurrency,
-  isEarlyPromoActive,
+  isPromoPaymentEligible,
+  useEarlyPromoActive,
 } from '../../promo'
 import { Btn, Card } from '../ui'
 import type { GiftPackageCategory } from '../../giftPackageData'
 import { BoostingBonusNotice } from '../BoostingBonusNotice'
 import { DecemberBonusNotice } from '../DecemberBonusNotice'
+import { V1CumulativeEstimate } from '../V1EventNotice'
 
 const PAYMENT_LABELS = {
   paypal: 'PayPal',
@@ -54,7 +56,9 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
   const { t } = useI18n()
   const { t: bonusText } = useBonusI18n()
   const paymentLabel = data.paymentMethod ? PAYMENT_LABELS[data.paymentMethod] : t('notSelected')
-  const promoApplied = promoCode === EARLY_PROMO_CODE && (isEarlyPromoActive(server) || data.paypalPaymentStatus === 'COMPLETED') && selectedPackageAmount !== null
+  const promoActive = useEarlyPromoActive(server)
+  const promoApplied = promoCode === EARLY_PROMO_CODE && promoActive && isPromoPaymentEligible(data.paymentMethod) && selectedPackageAmount !== null
+  const invalidPromo = Boolean(promoCode) && !promoApplied
   const packageQuantity = Math.max(1, Math.floor(Number(data.packageQuantity) || 1))
   const originalPackageAmount = selectedPackageAmount === null ? null : getPackageAmountInCurrency(selectedPackageAmount, data.currency, packageQuantity)
   const discountedPackageAmount = selectedPackageAmount === null ? null : getDiscountedPackageAmount(selectedPackageAmount, data.currency, packageQuantity)
@@ -62,6 +66,7 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
   const eventBonusSelectionValid = isEventBonusSelectionValid(server, eventBonusEntitlement, data.eventBonusSelections, eventBonusOptions)
 
   const canSubmit = !isSubmitting &&
+    !invalidPromo &&
     Boolean(data.paymentMethod) &&
     (data.paymentMethod === 'paypal'
       ? Boolean(data.paypalCaptureId && data.paypalPaymentStatus === 'COMPLETED')
@@ -114,6 +119,8 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
         <SummaryRow label={t('additionalNotes')} value={data.additionalNotes.trim() || t('none')} />
       </Card>
 
+      <V1CumulativeEstimate server={server} amount={selectedPackageAmount} quantity={packageQuantity} />
+
       {selectedPackageCategory === 'boosting' && selectedPackageAmount !== null && (
         <BoostingBonusNotice server={server} packageAmount={selectedPackageAmount} packageQuantity={packageQuantity} compact />
       )}
@@ -155,6 +162,7 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
         </p>
       </div>
 
+      {invalidPromo && <div role="alert" className="rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/5 px-4 py-3 text-xs leading-5 text-[#ef4444]">{t(data.paymentMethod === 'paypal' ? 'promoPayPalExcluded' : 'promoExpiredReview')}</div>}
       {submitError && <div role="alert" className="rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/5 px-4 py-3 text-xs leading-5 text-[#ef4444]">{submitError}</div>}
 
       <div className="flex flex-wrap items-center justify-between gap-4">

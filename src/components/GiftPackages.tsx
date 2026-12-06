@@ -5,7 +5,8 @@ import { useI18n } from '../i18n'
 import { HeroicBonusNotice } from './HeroicBonusNotice'
 import { BoostingBonusNotice } from './BoostingBonusNotice'
 import { DecemberBonusNotice } from './DecemberBonusNotice'
-import { EARLY_PROMO_CODE, EARLY_PROMO_DISCOUNT_PERCENT, EARLY_PROMO_END_DISPLAY, isEarlyPromoActive } from '../promo'
+import { getEventCumulativeValue, useEarlyPromoActive } from '../promo'
+import { V1EventNotice } from './V1EventNotice'
 
 interface GiftPackagesProps {
   server: PlayCrowsServer
@@ -140,6 +141,7 @@ function RewardIcon({ name, tMissing, unavailable }: { name: string; tMissing: s
 
 export function GiftPackages({ server, selectedPackageId, onSelectPackage }: GiftPackagesProps) {
   const { t } = useI18n()
+  const promoActive = useEarlyPromoActive(server)
   const giftPackages = useMemo(() => getGiftPackages(server), [server])
   const sections: Record<ShopCategory, { title: string; description: string }> = {
     'december-supply': { title: t('decemberPackages'), description: t('decemberPackagesDesc') },
@@ -211,21 +213,7 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
         <p>{t('webShopIntro')}</p>
       </div>
 
-      {isEarlyPromoActive(server) && (
-        <div className={`mb-6 rounded-xl border p-4 ${server === 'v2' ? 'border-[#a78bfa]/45 bg-[#8b5cf6]/10 shadow-[0_0_30px_rgba(139,92,246,0.08)]' : 'border-[#c9aa68]/45 bg-[#c9aa68]/10 shadow-[0_0_30px_rgba(201,170,104,0.08)]'}`}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className={`text-[10px] font-black uppercase tracking-[0.18em] ${server === 'v2' ? 'text-[#c4b5fd]' : 'text-[#e7c36a]'}`}>WEEKEND SALE · {server.toUpperCase()}</div>
-              <div className="mt-1 text-lg font-black text-[#f2eee6]">{EARLY_PROMO_DISCOUNT_PERCENT}% OFF all Web Shop Packages</div>
-              <p className="mt-1 text-xs leading-5 text-[#9f99b0]">Valid until {EARLY_PROMO_END_DISPLAY}.</p>
-            </div>
-            <div className={`rounded-lg border bg-black/20 px-4 py-3 text-center ${server === 'v2' ? 'border-[#a78bfa]/40' : 'border-[#c9aa68]/40'}`}>
-              <div className="text-[9px] font-bold uppercase tracking-widest text-[#8f889d]">Coupon Code</div>
-              <div className={`mt-1 font-mono text-base font-black tracking-wider ${server === 'v2' ? 'text-[#c4b5fd]' : 'text-[#e7c36a]'}`}>{EARLY_PROMO_CODE}</div>
-            </div>
-          </div>
-        </div>
-      )}
+      <div className="mb-6"><V1EventNotice server={server} /></div>
 
       {server === 'v1' && activeCategory !== 'december-supply' && (
         <div className="mb-6">
@@ -311,6 +299,8 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
                     <span className="gift-package-card__selected">{t('selected')}</span>
                   )}
                 </header>
+
+                {promoActive && <p className="px-[18px] pb-4 text-sm font-semibold text-[#f1d487]">4× {t('cumulativeValue')}: ${getEventCumulativeValue(server, giftPackage.amount).toLocaleString('en-US')} USD</p>}
 
                 {giftPackage.category === 'boosting' && (
                   <div className="space-y-2 px-[18px] pb-4 text-xs">
