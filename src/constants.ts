@@ -4,7 +4,7 @@ export const PRESET_AMOUNTS_USD = ['5', '10', '50', '100', '200', '500', '1000']
 
 export const CURRENCY_META: Record<Currency, { symbol: string; label: string; rateFromUSD: number }> = {
   USD: { symbol: '$', label: 'USD', rateFromUSD: 1 },
-  PHP: { symbol: '₱', label: 'PHP', rateFromUSD: 60 },
+  PHP: { symbol: '₱', label: 'PHP', rateFromUSD: 65 },
   GBP: { symbol: '£', label: 'GBP', rateFromUSD: 0.79 },
 }
 

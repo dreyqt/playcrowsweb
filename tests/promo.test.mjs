@@ -81,7 +81,7 @@ test('front-end discount math covers all currencies and payment eligibility excl
   const { CURRENCY_META }=loadSource('src/constants.ts',['CURRENCY_META'])
   const promo=loadSource('src/promo.ts',['getDiscountedPackageAmount','isPromoPaymentEligible','normalizePromoCode'],{CURRENCY_META})
   assert.equal(promo.normalizePromoCode(' v1dec50 '),'V1DEC50')
-  for(const [currency,rate] of [['USD',1],['PHP',60],['GBP',0.79]])
+  for(const [currency,rate] of [['USD',1],['PHP',65],['GBP',0.79]])
     assert.equal(promo.getDiscountedPackageAmount(1000,currency,3),1500*rate)
   for(const method of ['gcash','wise','bybit']) assert.equal(promo.isPromoPaymentEligible(method),true,method)
   for(const method of ['paypal','invalid']) assert.equal(promo.isPromoPaymentEligible(method),false,method)

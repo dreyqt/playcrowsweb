@@ -76,6 +76,7 @@ export function StepAmount({ server, data, packageAmount, packageTitle, packageC
         <div className="mt-5 rounded-xl border border-[#c9aa68]/25 bg-[#c9aa68]/5 p-4">
           <div className="text-xs text-[#8f8b84]">{t('totalPayment')}</div>
           <div className="mt-1 text-2xl font-bold text-[#c9aa68]">{cur.symbol}{convertAmount(String(totalUsd), data.currency)}</div>
+          {data.currency === 'PHP' && <div className="mt-2 text-xs text-[#c9aa68]">1 USD = ₱{CURRENCY_META.PHP.rateFromUSD}</div>}
           {data.currency !== 'USD' && <div className="mt-1 text-xs text-[#8f8b84]">{t('usdEquivalent')}: ${totalUsd.toLocaleString()}</div>}
         </div>
       </Card>

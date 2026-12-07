@@ -4,6 +4,7 @@ import type { PlayCrowsServer } from '../../server'
 import {
   PAYMENT_METHODS,
   PAYMENT_INFO,
+  CURRENCY_META,
 } from '../../constants'
 import { displayAmount } from '../../utils'
 import { useI18n } from '../../i18n'
@@ -526,6 +527,7 @@ export function StepPayment({
               ≈ ${usdEquivalent.toFixed(2)} USD
             </div>
           )}
+          {data.currency === 'PHP' && <div className="mt-2 text-xs text-[#c9aa68]">1 USD = ₱{CURRENCY_META.PHP.rateFromUSD}</div>}
         </div>
       </Card>
 

@@ -479,7 +479,7 @@ function getV1VoucherError(server: PlayCrowsServer, paymentMethod: string, now =
 
 const CURRENCY_RATES_FROM_USD: Record<string, number> = {
   USD: 1,
-  PHP: 60,
+  PHP: 65,
   GBP: 0.79,
 }
 
@@ -753,6 +753,17 @@ export default {
 
       if (!ALLOWED_CURRENCIES.has(currency)) {
         return errorResponse('Invalid currency.')
+      }
+
+      // A saved or previously deployed page may still quote the old peso rate.
+      // Reject that quote before uploads or order creation rather than silently
+      // recording a larger PHP amount than the player saw. PayPal settles in USD.
+      if (currency === 'PHP' && paymentMethod !== 'paypal' &&
+          Number(getText(formData, 'quotedCurrencyRate')) !== CURRENCY_RATES_FROM_USD.PHP) {
+        return Response.json({
+          error: 'The PHP rate changed to 1 USD = 65 PHP. Refresh the webshop and review the new payment amount. If you already paid, contact support before paying again.',
+          code: 'CURRENCY_RATE_CHANGED',
+        }, { status: 409 })
       }
 
       if (amountMode !== 'package') {

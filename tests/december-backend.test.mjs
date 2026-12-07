@@ -59,7 +59,7 @@ async function submit(amount, quantity, currency = 'USD', overrides = {}, provid
     ...(providerOrder ? { fetch: provider(providerOrder, calls) } : {}),
   })
   const entitlement = Math.floor(amount * quantity / 100)
-  const values = { server: 'v1', playerId: 'PLAYER', username: 'Character', currency, amount: amount * quantity,
+  const values = { server: 'v1', playerId: 'PLAYER', username: 'Character', currency, quotedCurrencyRate: ({USD:1,PHP:65,GBP:0.79}[currency]), amount: amount * quantity,
     amountMode: 'package', selectedPackageId: `december-supply-${amount}`, selectedPackageTitle: 'DECEMBER PACKAGE',
     selectedPackageAmount: amount, packageQuantity: quantity, paymentMethod: 'gcash',
     eventBonusSelections: JSON.stringify(entitlement ? { '001': entitlement } : {}),
@@ -101,7 +101,7 @@ test('December manual checkout records ordinary V1 credit, selected quantity, an
     const quantity = 2
     const { response, capture } = await submit(amount, quantity, currency)
     assert.equal(response.status, 201, await response.text())
-    assert.equal(capture.row.amount, amount * quantity * ({ USD: 1, PHP: 60, GBP: 0.79 }[currency]))
+    assert.equal(capture.row.amount, amount * quantity * ({ USD: 1, PHP: 65, GBP: 0.79 }[currency]))
     assert.equal(capture.row.selected_package_title, 'DECEMBER PACKAGE')
     assert.equal(capture.row.package_quantity, 2)
     assert.equal(capture.row.cumulative_credit_usd, amount * quantity)

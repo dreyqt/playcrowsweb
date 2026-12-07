@@ -60,7 +60,7 @@ async function submit(amount, quantity, currency = 'USD', overrides = {}, provid
     ...(providerOrder ? { fetch: provider(providerOrder, calls) } : {}),
   })
   const entitlement = Math.floor(amount * quantity / 100)
-  const values = { server: 'v1', playerId: 'PLAYER', username: 'Character', currency, amount: amount * quantity,
+  const values = { server: 'v1', playerId: 'PLAYER', username: 'Character', currency, quotedCurrencyRate: ({USD:1,PHP:65,GBP:0.79}[currency]), amount: amount * quantity,
     amountMode: 'package', selectedPackageId: `december-supply-${amount}`, selectedPackageTitle: 'DECEMBER PACKAGE',
     selectedPackageAmount: amount, packageQuantity: quantity, paymentMethod: 'gcash',
     eventBonusSelections: JSON.stringify(entitlement ? { '001': entitlement } : {}),
@@ -76,7 +76,7 @@ test('V1DEC50 gives exactly 50% off all December tiers, quantities, currencies a
   for(const paymentMethod of ['gcash','wise','bybit']) for(const amount of tiers) for(const currency of ['USD','PHP','GBP']) {
     const {response,capture}=await submit(amount,2,currency,{paymentMethod,promoCode:' v1dec50 '})
     assert.equal(response.status,201,await response.text())
-    assert.equal(capture.row.amount,Math.round(amount*({USD:1,PHP:60,GBP:0.79}[currency])*100)/100)
+    assert.equal(capture.row.amount,Math.round(amount*({USD:1,PHP:65,GBP:0.79}[currency])*100)/100)
     assert.equal(capture.row.promo_code,'V1DEC50')
     assert.equal(capture.row.discount_percent,50)
     assert.equal(capture.row.selected_package_amount,amount)
@@ -205,4 +205,21 @@ test('expiry during receipt upload cleans up the receipt and creates no discount
   assert.equal(capture.uploaded,true)
   assert.equal(capture.removed.length,1)
   assert.equal(capture.row,undefined)
+})
+
+
+test('stale, missing and invalid PHP quotes cannot create orders or upload receipts',async()=>{
+  for(const quotedCurrencyRate of ['', '60', '0', 'NaN', 'Infinity', '65PHP']) {
+    const {response,capture}=await submit(100,1,'PHP',{quotedCurrencyRate,promoCode:'V1DEC50'})
+    assert.equal(response.status,409)
+    assert.equal((await response.json()).code,'CURRENCY_RATE_CHANGED')
+    assert.equal(capture.uploaded,undefined)
+    assert.equal(capture.row,undefined)
+  }
+  for(const [promoCode,expected] of [['',6500],['V1DEC50',3250]]) {
+    const {response,capture}=await submit(100,1,'PHP',{quotedCurrencyRate:'65',promoCode})
+    assert.equal(response.status,201,await response.text())
+    assert.equal(capture.row.amount,expected)
+    assert.equal(capture.row.cumulative_credit_usd,400)
+  }
 })

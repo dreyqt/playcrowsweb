@@ -103,7 +103,7 @@ async function submit(server, amount, quantity, currency = 'USD', overrides = {}
   const capture = {}
   const { app } = load('submit-donation', ['app'], { Deno: { env: { get: () => undefined } } })
   const entitlement = Math.floor(amount * quantity / 100)
-  const values = { server, playerId: 'PLAYER', username: 'Character', currency, amount: amount * quantity,
+  const values = { server, playerId: 'PLAYER', username: 'Character', currency, quotedCurrencyRate: ({USD:1,PHP:65,GBP:0.79}[currency]), amount: amount * quantity,
     amountMode: 'package', selectedPackageId: `boosting-${amount}`, selectedPackageTitle: 'BOOSTING PACKAGE',
     selectedPackageAmount: amount, packageQuantity: quantity, paymentMethod: 'gcash',
     eventBonusSelections: JSON.stringify(entitlement ? { '001': entitlement } : {}),
@@ -134,7 +134,7 @@ test('manual submissions persist trusted separate credit and all bonus items wit
   }
   const { response, row } = await submit('v1', 50, 1, 'PHP')
   assert.equal(response.status, 201)
-  assert.equal(row.amount, 3000)
+  assert.equal(row.amount, 3250)
   assert.equal(row.cumulative_credit_usd, 50)
 })
 

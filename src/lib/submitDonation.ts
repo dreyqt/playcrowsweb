@@ -1,5 +1,6 @@
 import type { FormData as DonationFormData } from '../types'
 import type { PlayCrowsServer } from '../server'
+import { CURRENCY_META } from '../constants'
 
 export interface DonationResponse {
   success: true
@@ -62,6 +63,8 @@ export async function submitDonation({
   body.append('playerId', data.playerId.trim())
   body.append('username', data.username.trim())
   body.append('currency', data.currency)
+  // Let the server reject a stale checkout quote before storing its receipt.
+  body.append('quotedCurrencyRate', String(CURRENCY_META[data.currency].rateFromUSD))
   body.append('amount', amount)
   body.append('amountMode', 'package')
   body.append('packageQuantity', String(packageQuantity))
