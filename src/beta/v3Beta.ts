@@ -2,10 +2,10 @@ import type { LanguageCode } from '../i18n'
 
 export const V3_BETA = {
   path: '/v3-beta',
-  pc: 'https://download.playcrows.com/p/261205-PlayCrows_v3.zip',
-  android: 'https://download.playcrows.com/p/261205-PlayCrows_v3.apk',
+  pc: 'https://download.playcrows.com/p/261207-PlayCrows_v3.zip',
+  android: 'https://download.playcrows.com/p/261207-PlayCrows_v3.apk',
   registration: 'https://accountdev.playcrows.com/register.php',
-  releaseDate: '2026-12-05',
+  releaseDate: '2026-12-07',
 } as const
 
 export const V3_BETA_NAV_LABELS: Record<LanguageCode, string> = {

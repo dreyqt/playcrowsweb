@@ -1,11 +1,11 @@
 # PlayCrows V3 Gunner beta
 
-The V3 beta page is available at `/v3-beta`, with `/v3-beta-claim` as an alias. Links appear in the webshop and Event Center headers. The page advertises a **7-day test** with **no automatic closing date**. `2026-12-05` identifies the supplied client release, not a test start/end timestamp.
+The V3 beta page is available at `/v3-beta`, with `/v3-beta-claim` as an alias. Links appear in the webshop and Event Center headers. The page advertises a **7-day test** with **no automatic closing date**. `2026-12-07` identifies the supplied client release, not a test start/end timestamp.
 
 ## Client and registration links
 
-- PC: https://download.playcrows.com/p/261205-PlayCrows_v3.zip
-- Android: https://download.playcrows.com/p/261205-PlayCrows_v3.apk
+- PC: https://download.playcrows.com/p/261207-PlayCrows_v3.zip
+- Android: https://download.playcrows.com/p/261207-PlayCrows_v3.apk
 - Registration: https://accountdev.playcrows.com/register.php
 
 All three URLs returned HTTP 200 during verification. The public page and its copyable announcements use these exact links in English, Korean, Thai, Portuguese, Traditional Chinese, and Russian. They announce the new Gunner class without carrying over V2 server rates or beta-diamond promises.
