@@ -2,7 +2,7 @@ import { withSupabase } from 'npm:@supabase/server@^1'
 
 // Keep these rules synchronized with the Boosting migration and giftPackageData.ts.
 // Cumulative credit is not a payment amount or an event-selection entitlement.
-function getCumulativeCreditUsd(server: 'v1' | 'v2', packageId: string, packageAmount: number, quantity: number, eventTime?: number) {
+function getCumulativeCreditUsd(server: PlayCrowsServer, packageId: string, packageAmount: number, quantity: number, eventTime?: number) {
   const isBoosting = ['boosting-50', 'boosting-200', 'boosting-500', 'boosting-1000'].includes(packageId)
   // Full listed value determines credit; the database trigger independently enforces it.
   // An explicit server/provider timestamp is required so historical fallbacks stay unchanged.
@@ -145,7 +145,7 @@ async function sendDiscordDonationNotification(options: {
     receiptExtension,
   } = options
 
-  const category = selectedPackageId.startsWith('currency-')
+  const category = server === 'v3' ? 'V3 Gift Pack' : selectedPackageId.startsWith('currency-')
     ? 'Currency'
     : selectedPackageId.startsWith('august-supply-')
       ? 'August Supply Package'
@@ -440,11 +440,24 @@ const V2_GIFT_PACKAGES: Record<string, GiftPackageDefinition> = {
   'boosting-500': { title: 'BOOSTING PACKAGE', amount: 500 },
   'boosting-1000': { title: 'BOOSTING PACKAGE', amount: 1000 },
 }
-const GIFT_PACKAGES_BY_SERVER = { v1: V1_GIFT_PACKAGES, v2: V2_GIFT_PACKAGES } as const
+const V3_GIFT_PACKAGES: Record<string, GiftPackageDefinition> = {
+  'v3-starter-50': { title: 'Starter Boost Package', amount: 50 },
+  'v3-diamond-summon-100': { title: 'V3 Diamond & Summon I', amount: 100 },
+  'v3-diamond-summon-200': { title: 'V3 Diamond & Summon II', amount: 200 },
+  'v3-diamond-summon-500': { title: 'V3 Diamond & Summon III', amount: 500 },
+  'v3-diamond-summon-1000': { title: 'V3 Diamond & Summon III', amount: 1000 },
+  'v3-crafting-support-100': { title: 'Crafting & Refinement Support I', amount: 100 },
+  'v3-crafting-support-200': { title: 'Crafting & Refinement Support II', amount: 200 },
+  'v3-crafting-support-500': { title: 'Crafting & Refinement Master', amount: 500 },
+  'v3-crafting-support-1000': { title: 'Crafting & Refinement Master', amount: 1000 },
+  'v3-progression-200': { title: 'Additional Progression Support', amount: 200 },
+}
+
+const GIFT_PACKAGES_BY_SERVER = { v1: V1_GIFT_PACKAGES, v2: V2_GIFT_PACKAGES, v3: V3_GIFT_PACKAGES } as const
 type PlayCrowsServer = keyof typeof GIFT_PACKAGES_BY_SERVER
 
 function parseServer(value: unknown): PlayCrowsServer | null {
-  return value === 'v1' || value === 'v2' ? value : null
+  return value === 'v1' || value === 'v2' || value === 'v3' ? value : null
 }
 
 
@@ -499,8 +512,8 @@ function getPayPalBaseUrl() {
 
 async function getPayPalAccessToken(server: PlayCrowsServer) {
   const suffix = server.toUpperCase()
-  const clientId = Deno.env.get(`PAYPAL_CLIENT_ID_${suffix}`) || Deno.env.get('PAYPAL_CLIENT_ID')
-  const clientSecret = Deno.env.get(`PAYPAL_CLIENT_SECRET_${suffix}`) || Deno.env.get('PAYPAL_CLIENT_SECRET')
+  const clientId = Deno.env.get(`PAYPAL_CLIENT_ID_${suffix}`) || (server === 'v3' ? undefined : Deno.env.get('PAYPAL_CLIENT_ID'))
+  const clientSecret = Deno.env.get(`PAYPAL_CLIENT_SECRET_${suffix}`) || (server === 'v3' ? undefined : Deno.env.get('PAYPAL_CLIENT_SECRET'))
 
   if (!clientId || !clientSecret) {
     throw new Error('PayPal server credentials are not configured.')
@@ -557,10 +570,13 @@ async function verifyPayPalOrder(options: {
   const purchaseUnit = order.purchase_units?.[0]
   // A same-price order must not be relabeled as Boosting, December or a retired month (or vice versa).
   // The provider description and final donation must refer to the same package.
-  const trustedDescription = String(purchaseUnit?.description ?? '').match(/^(.*?)\s+×(\d+)\s+\|\s+PlayCrows\s+(V1|V2)$/i)
-  const needsPackageVerification = server === 'v1' && (options.selectedPackageId.startsWith('boosting-') ||
+  const trustedDescription = String(purchaseUnit?.description ?? '').match(/^(.*?)\s+×(\d+)\s+\|\s+PlayCrows\s+(V1|V2|V3)$/i)
+  const needsPackageVerification = server === 'v3' || server === 'v1' && (options.selectedPackageId.startsWith('boosting-') ||
     options.selectedPackageId.startsWith('december-supply-') || isRetiredMonthlyPackage(options.selectedPackageId) ||
     ['BOOSTING PACKAGE', 'DECEMBER PACKAGE', 'NOVEMBER PACKAGE', 'OCTOBER PACKAGE', 'SEPTEMBER SUPPLY PACKAGE'].includes(trustedDescription?.[1].trim().toUpperCase() ?? ''))
+  if (server === 'v3' && purchaseUnit?.reference_id !== options.selectedPackageId) {
+    throw new Error('The PayPal payment does not match the selected V3 package.')
+  }
   if (needsPackageVerification && (order.purchase_units?.length !== 1 || !trustedDescription ||
     trustedDescription[1].trim() !== options.selectedPackageTitle ||
     Number(trustedDescription[2]) !== options.packageQuantity || trustedDescription[3].toLowerCase() !== server)) {
@@ -586,7 +602,8 @@ async function verifyPayPalOrder(options: {
   // old: PC|V1|PLAYER_ID|CHARACTER
   // new: PC|PLAYER_ID|V1|CHARACTER (compatible with the PayPal Discord monitor)
   const legacyDualServerCustomId = `PC|${server.toUpperCase()}|${playerId.trim()}|${username.trim()}`.slice(0, 127)
-  if (customId !== buildPayPalCustomId(server, playerId, username) && customId !== legacyDualServerCustomId) {
+  if (customId !== buildPayPalCustomId(server, playerId, username) &&
+      (server === 'v3' || customId !== legacyDualServerCustomId)) {
     throw new Error('The PayPal payment does not match this PlayCrows account.')
   }
 
@@ -658,6 +675,14 @@ function boostingLimitResponse(message = 'Each V1 Boosting package can be purcha
   return Response.json({ success: false, error: message, code: 'V1_BOOSTING_LIMIT' }, { status: 409 })
 }
 
+function isV3LimitedPackage(server: string, packageId: string) {
+  return server === 'v3' && (packageId === 'v3-starter-50' || packageId === 'v3-progression-200')
+}
+
+function v3LimitResponse(message = 'This PlayCrows V3 package can be purchased once per account and is already purchased or awaiting payment review.') {
+  return Response.json({ success: false, error: message, code: 'V3_PACKAGE_LIMIT' }, { status: 409 })
+}
+
 export default {
   fetch: withSupabase(
     { auth: 'publishable' },
@@ -710,6 +735,10 @@ export default {
       const receipt = formData.get('receipt')
 
       if (!server) return errorResponse('Please select a valid PlayCrows server.')
+      if (server === 'v3' && paymentMethod === 'paddle') {
+        return errorResponse('Paddle is not available for PlayCrows V3.')
+      }
+      if (server === 'v3' && promoCode) return errorResponse('This redeem code is not available for PlayCrows V3.')
       // Reject unsupported voucher/server/payment combinations before any
       // receipt storage, provider calls, or donation creation.
       if (promoCode === V1_VOUCHER_CODE) {
@@ -774,7 +803,7 @@ export default {
         return Response.json({ error: 'This monthly package is no longer available. Please refresh the shop.', code: 'PACKAGE_RETIRED' }, { status: 410 })
       }
       const selectedPackage = GIFT_PACKAGES_BY_SERVER[server][selectedPackageId]
-      if (!selectedPackage) {
+      if (!Object.hasOwn(GIFT_PACKAGES_BY_SERVER[server], selectedPackageId)) {
         return errorResponse('Invalid gift package.')
       }
 
@@ -785,6 +814,9 @@ export default {
         packageQuantity > MAX_PACKAGE_QUANTITY
       ) {
         return errorResponse('Invalid package quantity.')
+      }
+      if (isV3LimitedPackage(server, selectedPackageId) && packageQuantity !== 1) {
+        return v3LimitResponse('This PlayCrows V3 package is limited to quantity 1 and one purchase per account.')
       }
       // Already captured historical PayPal orders are validated with provider time
       // below; the database permits their original quantities during recovery.
@@ -827,10 +859,10 @@ export default {
         return errorResponse('The selected event bonus rewards are invalid.')
       }
 
-      const eventBonusEntitlement = Math.floor(expectedAmountUsd / 100)
+      const eventBonusEntitlement = server === 'v3' ? 0 : Math.floor(expectedAmountUsd / 100)
       const eventBonusSelectionTotal = Object.values(submittedEventBonusSelections)
         .reduce((total, quantity) => total + quantity, 0)
-      const maxEventNumber = server === 'v1' ? 7 : 6
+      const maxEventNumber = server === 'v1' ? 7 : server === 'v2' ? 6 : 0
 
       if (eventBonusSelectionTotal !== eventBonusEntitlement) {
         return errorResponse(
@@ -1063,6 +1095,14 @@ export default {
         if (eligible !== true) return boostingLimitResponse()
       }
 
+      if (isV3LimitedPackage(server, selectedPackageId) && paymentMethod !== 'paypal') {
+        const { data: eligible, error } = await context.supabaseAdmin.rpc('check_v3_shop_package_eligibility', {
+          p_player_id: playerId, p_package_id: selectedPackageId, p_paypal_order_id: null,
+        })
+        if (error) return errorResponse('Unable to check purchase eligibility. Please try again.', 503)
+        if (eligible !== true) return v3LimitResponse()
+      }
+
       const receiptFile = receipt instanceof File ? receipt : null
       if (paymentMethod !== 'paddle' && paymentMethod !== 'paypal' && !receiptFile) {
         return errorResponse('A payment receipt is required.')
@@ -1179,6 +1219,11 @@ export default {
         }
 
         if (insertError.message?.includes('V1_BOOSTING_LIMIT')) return boostingLimitResponse()
+        if (insertError.message?.includes('V3_PACKAGE_LIMIT')) {
+          return paymentMethod === 'paypal'
+            ? v3LimitResponse('This PayPal payment needs support reconciliation. Do not pay again.')
+            : v3LimitResponse()
+        }
 
         return errorResponse('Unable to save the donation submission.', 500)
       }

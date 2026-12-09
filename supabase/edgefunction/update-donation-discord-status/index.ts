@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@^2'
 
 // Keep these rules synchronized with the Boosting migration and giftPackageData.ts.
 // Cumulative credit is not a payment amount or an event-selection entitlement.
-function getCumulativeCreditUsd(server: 'v1' | 'v2', packageId: string, packageAmount: number, quantity: number) {
+function getCumulativeCreditUsd(server: 'v1' | 'v2' | 'v3', packageId: string, packageAmount: number, quantity: number) {
   const isBoosting = ['boosting-50', 'boosting-200', 'boosting-500', 'boosting-1000'].includes(packageId)
   return Math.round(packageAmount * quantity * (server === 'v2' && isBoosting ? 2 : 1) * 100) / 100
 }
@@ -223,7 +223,7 @@ Deno.serve(async request => {
     return jsonResponse({ error: 'Donation was not found.' }, 404)
   }
 
-  const server = donation.server === 'v2' ? 'v2' : 'v1'
+  const server = donation.server === 'v2' || donation.server === 'v3' ? donation.server : 'v1'
   const webhookUrl = Deno.env.get(`DISCORD_DONATION_WEBHOOK_URL_${server.toUpperCase()}`) || defaultWebhookUrl
   if (!webhookUrl) {
     return jsonResponse({ error: `Discord webhook is not configured for PlayCrows ${server.toUpperCase()}.` }, 500)
@@ -240,7 +240,7 @@ Deno.serve(async request => {
   }
 
   const packageId = donation.selected_package_id ?? ''
-  const category = packageId.startsWith('currency-')
+  const category = server === 'v3' ? 'V3 Gift Pack' : packageId.startsWith('currency-')
     ? 'Currency'
     : packageId.startsWith('august-supply-')
       ? 'August Supply Package'

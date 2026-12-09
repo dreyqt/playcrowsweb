@@ -50,7 +50,7 @@ const expectedRewards = [
 function loadSource(path, names) {
   const source = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export /gm, '')
-  const sandbox = {}
+  const sandbox = { V3_GIFT_PACKAGES: [] }
   vm.runInNewContext(stripTypeScriptTypes(source) + `\nglobalThis.result = { ${names.join(', ')} };`, sandbox)
   return sandbox.result
 }

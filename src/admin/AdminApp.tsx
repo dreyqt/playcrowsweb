@@ -3,8 +3,9 @@ import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { DonationRecord, DonationStatus } from './types'
-import { boostingAccessoryRewards, boostingWeaponRewards } from '../giftPackageData'
+import { boostingAccessoryRewards, boostingWeaponRewards, findGiftPackage } from '../giftPackageData'
 import { MountPreorderCampaignControl, MountPreorderProgress } from './MountPreorders'
+import type { PlayCrowsServer } from '../server'
 
 const STATUS_LABELS: Record<DonationStatus, string> = {
   pending: 'Pending',
@@ -270,6 +271,7 @@ function makeImageEvidencePage(title: string, image: HTMLImageElement, caption: 
 }
 
 function getPackageCategory(packageId: string | null | undefined) {
+  if (packageId?.startsWith('v3-')) return 'V3 Gift Pack'
   if (packageId?.startsWith('currency-')) return 'Currency'
   if (packageId?.startsWith('support-')) return 'Support Package'
   if (packageId?.startsWith('august-supply-')) return 'August Supply Package'
@@ -282,6 +284,10 @@ function getPackageCategory(packageId: string | null | undefined) {
 }
 
 function getPackageDisplayName(donation: DonationRecord) {
+  if (donation.server === 'v3') {
+    const pack = findGiftPackage('v3', donation.selected_package_id)
+    if (pack) return `${pack.title} · $${pack.amount.toLocaleString()} USD`
+  }
   if (donation.selected_package_id?.startsWith('currency-')) {
     const amount = Number(donation.selected_package_amount)
 
@@ -300,8 +306,15 @@ function getEventBonusSelectionSummary(donation: DonationRecord) {
     .join(', ')
 }
 
+function getV3OrderRewards(donation: DonationRecord) {
+  if (donation.server !== 'v3') return []
+  const pack = findGiftPackage('v3', donation.selected_package_id)
+  const quantity = Math.max(1, donation.package_quantity ?? 1)
+  return (pack?.rewards ?? []).map(({ name, quantity: perPack = 1 }) => ({ name, quantity: perPack * quantity }))
+}
+
 function getDefaultItemsDelivered(donation: DonationRecord) {
-  const title = donation.selected_package_title?.trim() || getPackageDisplayName(donation)
+  const title = donation.server === 'v3' ? getPackageDisplayName(donation) : donation.selected_package_title?.trim() || getPackageDisplayName(donation)
   const quantity = Math.max(1, donation.package_quantity ?? 1)
   const eventBonusSummary = getEventBonusSelectionSummary(donation)
 
@@ -442,6 +455,19 @@ function PackageCategoryBadge({ packageId }: { packageId: string | null | undefi
   )
 }
 
+function V3OrderContents({ donation }: { donation: DonationRecord }) {
+  const rewards = getV3OrderRewards(donation)
+  if (rewards.length === 0) return null
+  return (
+    <details className="border-b border-[#292d34] py-3">
+      <summary className="cursor-pointer text-xs font-semibold text-[#c9aa68]">V3 gift pack contents for this order</summary>
+      <ul className="mt-3 space-y-2 text-xs leading-5 text-[#eee9df]">
+        {rewards.map(({ name, quantity }) => <li key={name}>{name} ×{quantity.toLocaleString()}</li>)}
+      </ul>
+    </details>
+  )
+}
+
 function LoginScreen({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -563,7 +589,7 @@ export function AdminApp() {
   const [loadError, setLoadError] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | DonationStatus>('all')
-  const [serverFilter, setServerFilter] = useState<'all' | 'v1' | 'v2'>('all')
+  const [serverFilter, setServerFilter] = useState<'all' | PlayCrowsServer>('all')
   const [selected, setSelected] = useState<DonationRecord | null>(null)
   const [notes, setNotes] = useState('')
   const [status, setStatus] = useState<DonationStatus>('pending')
@@ -577,7 +603,7 @@ export function AdminApp() {
   const [fulfillmentEvidence, setFulfillmentEvidence] = useState<File | null>(null)
   const [generatingEvidencePdf, setGeneratingEvidencePdf] = useState(false)
   const [recoverPaypalId, setRecoverPaypalId] = useState('')
-  const [recoverServer, setRecoverServer] = useState<'v1' | 'v2'>('v1')
+  const [recoverServer, setRecoverServer] = useState<PlayCrowsServer>('v1')
   const [recoveringPaypal, setRecoveringPaypal] = useState(false)
   const [recoverPaypalMessage, setRecoverPaypalMessage] = useState('')
   const [blocking, setBlocking] = useState(false)
@@ -1196,13 +1222,14 @@ const openReceipt = async () => {
           />
           <select
             value={serverFilter}
-            onChange={event => setServerFilter(event.target.value as 'all' | 'v1' | 'v2')}
+            onChange={event => setServerFilter(event.target.value as 'all' | PlayCrowsServer)}
             className="min-h-11 rounded-lg border border-[#3b414b] bg-[#0d0f13] px-3 text-xs font-bold text-[#d7d2c8] outline-none focus:border-[#c9aa68]"
             aria-label="Filter by server"
           >
             <option value="all">All Servers</option>
             <option value="v1">PlayCrows V1</option>
             <option value="v2">PlayCrows V2</option>
+            <option value="v3">PlayCrows V3</option>
           </select>
           <a
             href="/admin/research"
@@ -1253,12 +1280,13 @@ const openReceipt = async () => {
           <div className="mt-3 flex flex-col gap-2 md:flex-row">
             <select
               value={recoverServer}
-              onChange={event => setRecoverServer(event.target.value as 'v1' | 'v2')}
+              onChange={event => setRecoverServer(event.target.value as PlayCrowsServer)}
               className="min-h-11 rounded-lg border border-[#3b414b] bg-[#0d0f13] px-3 text-xs font-bold text-[#d7d2c8] outline-none focus:border-[#63b3ed]"
               aria-label="PayPal recovery server"
             >
               <option value="v1">PlayCrows V1</option>
               <option value="v2">PlayCrows V2</option>
+              <option value="v3">PlayCrows V3</option>
             </select>
             <input
               value={recoverPaypalId}
@@ -1496,6 +1524,7 @@ const openReceipt = async () => {
                     </div>
                   )}
                   <DetailRow label="Package ID" value={selected.selected_package_id ?? 'Legacy record'} />
+                  <V3OrderContents donation={selected} />
                   <DetailRow label="Additional Notes" value={selected.additional_notes ?? 'None'} />
                   {(selected.event_bonus_selections ?? []).length > 0 && (
                     <div className="border-b border-[#292d34] py-3">

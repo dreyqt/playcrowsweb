@@ -33,7 +33,7 @@ import gcashQr from '../../assets/gcash-qr.jpg'
 import bybitQr from '../../assets/bybit-qr.png'
 import wiseQr from '../../assets/wise-qr.png'
 import { createPayPalOrder, capturePayPalOrder } from '../../lib/paypalCheckout'
-import { isLimitedBoostingPackage } from '../../lib/boostingPurchaseLimit'
+import { isLimitedBoostingPackage, isLimitedV3Package } from '../../lib/boostingPurchaseLimit'
 
 declare global {
   interface Window {
@@ -48,17 +48,18 @@ declare global {
 
 const paypalSdkPromises: Partial<Record<PlayCrowsServer, Promise<void>>> = {}
 
-function loadPayPalSdk(server: PlayCrowsServer) {
-  if (server !== 'v1' && server !== 'v2') {
-    return Promise.reject(new Error('Please select a valid PlayCrows server before opening PayPal checkout.'))
-  }
+function getPayPalClientId(server: PlayCrowsServer) {
+  const env = import.meta.env as Record<string, string | undefined>
+  const serverClientId = env[`VITE_PAYPAL_CLIENT_ID_${server.toUpperCase()}`]?.trim()
+  return server === 'v3' ? serverClientId : serverClientId || env.VITE_PAYPAL_CLIENT_ID
+}
 
+function loadPayPalSdk(server: PlayCrowsServer) {
   const existingForServer = document.querySelector<HTMLScriptElement>(`script[data-playcrows-paypal-server="${server}"]`)
   if (window.paypal?.Buttons && existingForServer) return Promise.resolve()
   if (paypalSdkPromises[server]) return paypalSdkPromises[server]!
 
-  const env = import.meta.env as Record<string, string | undefined>
-  const clientId = env[`VITE_PAYPAL_CLIENT_ID_${server.toUpperCase()}`] || env.VITE_PAYPAL_CLIENT_ID
+  const clientId = getPayPalClientId(server)
   if (!clientId) {
     return Promise.reject(new Error('VITE_PAYPAL_CLIENT_ID is missing. Add the new PayPal Business client ID in Vercel and redeploy.'))
   }
@@ -114,7 +115,7 @@ function PayPalCheckout({
   const pendingOrderRef = useRef<string | null>(null)
   const confirming = useRef(false)
   const mounted = useRef(true)
-  const limited = isLimitedBoostingPackage(server, selectedPackageId)
+  const limited = isLimitedBoostingPackage(server, selectedPackageId) || isLimitedV3Package(server, selectedPackageId)
 
   useEffect(() => {
     mounted.current = true
@@ -359,6 +360,10 @@ export function StepPayment({
     useState<'success' | 'error' | ''>('')
 
   const amtDisplay = displayAmount(data)
+  const paymentLocked = server === 'v3' && data.paymentMethod === 'paypal' && data.paypalPaymentStatus === 'COMPLETED'
+  const paymentMethods = server === 'v3' && !getPayPalClientId('v3')
+    ? PAYMENT_METHODS.filter(method => method.id !== 'paypal')
+    : PAYMENT_METHODS
   const promoActive = useEarlyPromoActive(server)
   const promoRequested = appliedPromoCode === EARLY_PROMO_CODE
   const promoApplied =
@@ -632,14 +637,14 @@ export function StepPayment({
 
       {/* Payment Methods */}
       <div className="flex flex-col gap-3">
-        {PAYMENT_METHODS.map(method => {
+        {paymentMethods.map(method => {
           const selected = data.paymentMethod === method.id
 
           return (
             <button
               type="button"
               key={method.id}
-              disabled={confirmationPending}
+              disabled={confirmationPending || paymentLocked}
               onClick={() => {
                 if (method.id === 'paypal') {
                   onRemovePromoCode()
@@ -918,7 +923,7 @@ export function StepPayment({
         <Btn
           variant="ghost"
           onClick={onBack}
-          disabled={confirmationPending}
+          disabled={confirmationPending || paymentLocked}
         >
           {t('back')}
         </Btn>
@@ -927,7 +932,9 @@ export function StepPayment({
           onClick={continuePayment}
           disabled={!data.paymentMethod || (promoRequested && !promoApplied) || (data.paymentMethod === 'paypal' && data.paypalPaymentStatus !== 'COMPLETED')}
         >
-          {data.paymentMethod === 'paypal' ? bonusText('continueBonus') : t('continueReceipt')}
+          {data.paymentMethod === 'paypal'
+            ? server === 'v3' ? t('continueReview') : bonusText('continueBonus')
+            : t('continueReceipt')}
         </Btn>
       </div>
     </div>

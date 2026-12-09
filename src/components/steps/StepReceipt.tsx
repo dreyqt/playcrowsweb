@@ -14,11 +14,12 @@ function formatFileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
-export function StepReceipt({ data, onUpdate, onNext, onBack }: {
+export function StepReceipt({ data, onUpdate, onNext, onBack, hasEventBonuses = true }: {
   data: FormData
   onUpdate: (partial: Partial<FormData>) => void
   onNext: () => void
   onBack: () => void
+  hasEventBonuses?: boolean
 }) {
   const { t } = useI18n()
   const { t: bonusText } = useBonusI18n()
@@ -112,7 +113,7 @@ export function StepReceipt({ data, onUpdate, onNext, onBack }: {
 
       {error && <div role="alert" className="rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/5 px-4 py-3 text-xs leading-5 text-[#ef4444]">{error}</div>}
       <div className="rounded-xl border border-[#c9aa68]/25 bg-[#c9aa68]/5 px-4 py-3 text-xs leading-5 text-[#aaa49a]">{t('receiptVisibility')}</div>
-      <div className="flex flex-wrap items-center justify-between gap-3"><Btn variant="ghost" onClick={onBack}>{t('back')}</Btn><Btn onClick={continueToBonus} disabled={!data.receiptFile}>{bonusText('continueBonus')}</Btn></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><Btn variant="ghost" onClick={onBack}>{t('back')}</Btn><Btn onClick={continueToBonus} disabled={!data.receiptFile}>{hasEventBonuses ? bonusText('continueBonus') : t('continueReview')}</Btn></div>
     </div>
   )
 }

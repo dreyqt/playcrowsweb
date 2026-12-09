@@ -40,7 +40,7 @@ const expectedMounts = [
 function loadSource(path, names) {
   const source = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export /gm, '')
-  const sandbox = {}
+  const sandbox = { V3_GIFT_PACKAGES: [] }
   vm.runInNewContext(stripTypeScriptTypes(source) + `\nglobalThis.result = { ${names.join(', ')} };`, sandbox)
   return JSON.parse(JSON.stringify(sandbox.result))
 }
@@ -71,7 +71,7 @@ for (const expected of expectedMounts) {
 test('mount bonus data is separate from individually purchasable gift packages', () => {
   const source = readFileSync(new URL('../src/giftPackageData.ts', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export /gm, '')
-  const sandbox = {}
+  const sandbox = { V3_GIFT_PACKAGES: [] }
   vm.runInNewContext(stripTypeScriptTypes(source) + '\nglobalThis.packages = getGiftPackages("v1");', sandbox)
   for (const item of sandbox.packages) {
     assert.equal(expectedMounts.some(mount => mount.name === item.title), false)
@@ -93,7 +93,7 @@ test('mount preorder labels are complete in all six supported site languages', (
 test('the original mount preorder migration preserves its historical package prices', () => {
   const source = readFileSync(new URL('../src/giftPackageData.ts', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export /gm, '')
-  const sandbox = {}
+  const sandbox = { V3_GIFT_PACKAGES: [] }
   vm.runInNewContext(stripTypeScriptTypes(source) + '\nglobalThis.packages = getHistoricalGiftPackages("v1").filter(item => item.category !== "december-supply");', sandbox)
   const sql = readFileSync(new URL('../supabase/migrations/20261111143850_mount_preorder_bonus.sql', import.meta.url), 'utf8')
   const catalog = sql.split('insert into mount_preorder_private.package_catalog')[1].split(';')[0]

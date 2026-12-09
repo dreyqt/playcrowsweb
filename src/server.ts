@@ -1,4 +1,7 @@
-export type PlayCrowsServer = 'v1' | 'v2'
+export type PlayCrowsServer = 'v1' | 'v2' | 'v3'
+export const PUBLIC_SHOP_SERVERS = ['v1', 'v3'] as const
+export const V3_SHOP_PATH = '/?server=v3'
+export type PublicShopServer = typeof PUBLIC_SHOP_SERVERS[number]
 
 export const PLAYCROWS_SERVERS: Record<PlayCrowsServer, {
   id: PlayCrowsServer
@@ -18,8 +21,14 @@ export const PLAYCROWS_SERVERS: Record<PlayCrowsServer, {
     shortName: 'V2',
     description: 'Server 2',
   },
+  v3: {
+    id: 'v3',
+    name: 'PlayCrows V3',
+    shortName: 'V3',
+    description: 'Server 2',
+  },
 }
 
 export function isPlayCrowsServer(value: unknown): value is PlayCrowsServer {
-  return value === 'v1' || value === 'v2'
+  return value === 'v1' || value === 'v2' || value === 'v3'
 }

@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process')
 const root = path.resolve(__dirname, '..')
 const base = 'http://127.0.0.1:8458'
 const api = 'https://v3-beta-qa.invalid'
-const links = ['https://download.playcrows.com/p/261207-PlayCrows_v3.zip', 'https://download.playcrows.com/p/261207-PlayCrows_v3.apk', 'https://accountdev.playcrows.com/register.php']
+const links = ['https://download.playcrows.com/p/261208-PlayCrows_v3.zip', 'https://download.playcrows.com/p/261208-PlayCrows_v3.apk', 'https://accountdev.playcrows.com/register.php']
 const adminId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const results = []
 let browser
@@ -67,7 +67,7 @@ async function setup({ width = 1280, status = 'open', authorized = false, sessio
 async function checkLinks(page) {
   await expect(page.locator('#v3-launch-title')).toContainText('Gunner')
   for (const link of links) await expect(page.locator(`a[href="${link}"]`)).toBeVisible()
-  await expect(page.locator('time[datetime="2026-12-07"]')).toHaveText('2026-12-07')
+  await expect(page.locator('time[datetime="2026-12-08"]')).toHaveText('2026-12-08')
   const text = await page.locator('body').innerText()
   assert.ok(!/account002|PlayV2-PC|PlayAZ-v2|2,000,000|2 000 000|50x|30x|50배|30倍/.test(text))
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Viewport has no horizontal overflow')

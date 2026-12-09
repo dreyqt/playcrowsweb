@@ -7,6 +7,7 @@ import { BoostingBonusNotice } from './BoostingBonusNotice'
 import { DecemberBonusNotice } from './DecemberBonusNotice'
 import { getEventCumulativeValue, useEarlyPromoActive } from '../promo'
 import { V1EventNotice } from './V1EventNotice'
+import { isLimitedV3Package } from '../lib/boostingPurchaseLimit'
 
 interface GiftPackagesProps {
   server: PlayCrowsServer
@@ -148,6 +149,9 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
     boosting: { title: t('boostingPacks'), description: t('boostingPacksDesc') },
     currency: { title: t('currency'), description: t('currencyDesc') },
     support: { title: t('supportPackages'), description: t('supportPackagesDesc') },
+    'v3-starter': { title: t('v3Starter'), description: '' },
+    'v3-diamond-summon': { title: t('v3DiamondSummon'), description: '' },
+    'v3-crafting-support': { title: t('v3CraftingSupport'), description: '' },
   }
   const availableCategories = useMemo(
     () => (Object.keys(sections) as ShopCategory[]).filter(category =>
@@ -242,7 +246,7 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
       <div className="gift-package-category">
         <div className="mb-4">
           <h3 className="text-xl font-bold text-[#eee9df]">{section.title}</h3>
-          <p className="mt-1 text-sm text-[#8f8b84]">{section.description}</p>
+          {section.description && <p className="mt-1 text-sm text-[#8f8b84]">{section.description}</p>}
         </div>
 
         {activeCategory === 'december-supply' && (
@@ -270,7 +274,7 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="gift-package-card__label">
-                        {giftPackage.category === 'boosting'
+                        {server === 'v3' ? 'V3' : giftPackage.category === 'boosting'
                           ? t('boostingPackage')
                           : giftPackage.category === 'december-supply'
                           ? t('decemberPackage')
@@ -302,6 +306,10 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
 
                 {promoActive && <p className="px-[18px] pb-4 text-sm font-semibold text-[#f1d487]">4× {t('cumulativeValue')}: ${getEventCumulativeValue(server, giftPackage.amount).toLocaleString('en-US')} USD</p>}
 
+                {isLimitedV3Package(server, giftPackage.id) && (
+                  <p className="px-[18px] pb-4 text-xs font-semibold text-[#f1d487]">{t('v3SinglePurchase')}</p>
+                )}
+
                 {giftPackage.category === 'boosting' && (
                   <div className="space-y-2 px-[18px] pb-4 text-xs">
                     <p className="text-[#a9a39a]">{t('boostingIncludedRewards')}: {giftPackage.rewards.length}</p>
@@ -328,6 +336,7 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
                       type="button"
                       className="gift-package-card__button"
                       onClick={() => onSelectPackage(giftPackage.id)}
+                      aria-label={server === 'v3' ? `${t('select')} ${giftPackage.title} · $${giftPackage.amount.toLocaleString()}` : undefined}
                     >
                       {t('select')} {giftPackage.title}
                     </button>

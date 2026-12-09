@@ -95,7 +95,7 @@ export function StepBonus({ server, data, selectedPackageAmount, onUpdate, onNex
   const { t: commonT } = useI18n()
   const { t } = useBonusI18n()
   const packageQuantity = Math.max(1, Math.floor(Number(data.packageQuantity) || 1))
-  const entitlement = getEventBonusEntitlement(selectedPackageAmount, packageQuantity)
+  const entitlement = getEventBonusEntitlement(selectedPackageAmount, packageQuantity, server)
   const selectedCount = getEventBonusSelectionTotal(data.eventBonusSelections)
   const remaining = Math.max(0, entitlement - selectedCount)
   const [options, setOptions] = useState<EventBonusOption[]>([])

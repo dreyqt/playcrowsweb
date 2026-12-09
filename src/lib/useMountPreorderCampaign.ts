@@ -3,13 +3,14 @@ import { supabase } from './supabase'
 
 export type MountPreorderCampaign = { active: boolean; starts_at: string | null }
 
-export function useMountPreorderCampaign() {
+export function useMountPreorderCampaign(enabled = true) {
   const [campaign, setCampaign] = useState<MountPreorderCampaign | null>(null)
   const [error, setError] = useState(false)
   const [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision(value => value + 1), [])
 
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
     setError(false)
     void (async () => {
@@ -22,12 +23,13 @@ export function useMountPreorderCampaign() {
       }
     })()
     return () => { cancelled = true }
-  }, [revision])
+  }, [revision, enabled])
 
   useEffect(() => {
+    if (!enabled) return
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
-  }, [refresh])
+  }, [refresh, enabled])
 
   return { campaign, error, refresh }
 }

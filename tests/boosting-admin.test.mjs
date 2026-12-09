@@ -4,12 +4,14 @@ import { stripTypeScriptTypes } from 'node:module'
 import test from 'node:test'
 import vm from 'node:vm'
 
+const v3Catalog = readFileSync(new URL('../src/v3GiftPackages.ts', import.meta.url), 'utf8')
+  .replace(/^import .*$/gm, '').replace(/^export /gm, '')
 const catalog = readFileSync(new URL('../src/giftPackageData.ts', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export /gm, '')
 const source = readFileSync(new URL('../src/admin/AdminApp.tsx', import.meta.url), 'utf8')
 const helperSource = source.slice(source.indexOf('function getPackageCategory('), source.indexOf('function PackageCategoryBadge('))
-const helpers = vm.runInNewContext(stripTypeScriptTypes(catalog + '\n' + helperSource) +
-  '\n({ getPackageCategory, getDefaultItemsDelivered, getBoostingBonusRewards, getCumulativeCreditUsd, getItemsWithReservedBonuses })')
+const helpers = vm.runInNewContext(stripTypeScriptTypes(v3Catalog + '\n' + catalog + '\n' + helperSource) +
+  '\n({ getPackageCategory, getDefaultItemsDelivered, getBoostingBonusRewards, getCumulativeCreditUsd, getItemsWithReservedBonuses, getV3OrderRewards })')
 const order = (overrides = {}) => ({
   server: 'v2', selected_package_id: 'boosting-1000', selected_package_title: 'BOOSTING PACKAGE',
   selected_package_amount: 1000, package_quantity: 2, amount: 2000,
@@ -54,4 +56,14 @@ test('accessory materials scale only with $500 package quantity', () => {
   for (const id of ['boosting-50', 'boosting-200', 'support-500']) {
     assert.equal(helpers.getBoostingBonusRewards(order({ selected_package_id: id })).length, 0)
   }
+})
+
+
+test('admin fulfillment resolves V3 reward quantities by the exact package ID', () => {
+  const pack = order({ server: 'v3', selected_package_id: 'v3-diamond-summon-1000',
+    selected_package_title: 'V3 Diamond & Summon III', selected_package_amount: 1000, package_quantity: 2 })
+  assert.match(helpers.getDefaultItemsDelivered(pack), /\$1,000 USD ×2/)
+  const rewards = helpers.getV3OrderRewards(pack)
+  assert.equal(rewards.find(reward => reward.name === 'Diamond').quantity, 26_000_000)
+  assert.equal(rewards.find(reward => reward.name === 'Gold Chest (Bound)').quantity, 80_000)
 })

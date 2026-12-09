@@ -28,8 +28,7 @@ import CrowLogo from './assets/playcrows-icon.jpg'
 import { findGiftPackage } from './giftPackageData'
 import { I18nProvider, useI18n } from './i18n'
 import { LanguageSelector } from './components/LanguageSelector'
-import type { PlayCrowsServer } from './server'
-import { PLAYCROWS_SERVERS } from './server'
+import { PLAYCROWS_SERVERS, PUBLIC_SHOP_SERVERS, V3_SHOP_PATH, type PublicShopServer } from './server'
 import { getEventBonusEntitlement, isEventBonusSelectionValid, type EventBonusOption } from './eventBonus'
 import { useBonusI18n } from './bonusI18n'
 import { V3_BETA, V3_BETA_NAV_LABELS } from './beta/v3Beta'
@@ -54,10 +53,10 @@ const INITIAL: FormData = {
 
 function PublicApp() {
   const { t, language } = useI18n()
-  const { campaign: mountCampaign, error: mountCampaignError } = useMountPreorderCampaign()
   const { t: bonusText } = useBonusI18n()
-  // The merged public shop uses V1; legacy V2 records remain in administration.
-  const selectedServer: PlayCrowsServer = 'v1'
+  const selectedServer: PublicShopServer = new URLSearchParams(window.location.search).get('server') === 'v3' ? 'v3' : 'v1'
+  const hasEventBonuses = selectedServer === 'v1'
+  const { campaign: mountCampaign, error: mountCampaignError } = useMountPreorderCampaign(hasEventBonuses)
   const [step, setStep] = useState(1)
   const [submitted, setSubmitted] = useState(false)
   const [submissionReference, setSubmissionReference] = useState('')
@@ -109,13 +108,21 @@ function PublicApp() {
 
     setSubmitError('')
     setActiveTab('support')
-    setStep(current => current === 3 && form.paymentMethod === 'paypal' ? 5 : Math.min(6, current + 1))
+    setStep(current => {
+      if (current === 3 && form.paymentMethod === 'paypal') return hasEventBonuses ? 5 : 6
+      if (current === 4 && !hasEventBonuses) return 6
+      return Math.min(6, current + 1)
+    })
   }
 
   const back = () => {
     setSubmitError('')
     setActiveTab('support')
-    setStep(current => current === 5 && form.paymentMethod === 'paypal' ? 3 : Math.max(1, current - 1))
+    setStep(current => {
+      if (current === 6 && !hasEventBonuses) return form.paymentMethod === 'paypal' ? 3 : 4
+      if (current === 5 && form.paymentMethod === 'paypal') return 3
+      return Math.max(1, current - 1)
+    })
   }
 
   const reset = () => {
@@ -224,7 +231,7 @@ function PublicApp() {
 
     if (!isEventBonusSelectionValid(
       selectedServer,
-      getEventBonusEntitlement(selectedPackage?.amount ?? null, form.packageQuantity),
+      getEventBonusEntitlement(selectedPackage?.amount ?? null, form.packageQuantity, selectedServer),
       form.eventBonusSelections,
       eventBonusOptions
     )) {
@@ -320,9 +327,6 @@ function PublicApp() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             <a href={V3_BETA.path} className="rounded-lg border border-[#a78bfa]/45 bg-[#a78bfa]/10 px-3 py-2 text-xs font-bold text-[#c4b5fd] no-underline hover:bg-[#a78bfa]/20">{V3_BETA_NAV_LABELS[language]}</a>
             <a href="/research" className="rounded-lg border border-[#c9aa68]/35 bg-[#c9aa68]/5 px-3 py-2 text-xs font-bold text-[#c9aa68] no-underline hover:bg-[#c9aa68]/10">Research</a>
-            <span className="hidden rounded-lg border border-[#3b414b] bg-[#15181e] px-3 py-2 text-xs font-bold text-[#d9d5cc] sm:inline-block">
-              {PLAYCROWS_SERVERS[selectedServer].name}
-            </span>
             <a
               href="/events"
               className="rounded-lg border border-[#c9aa68]/35 bg-[#c9aa68]/5 px-3 py-2 text-xs font-bold text-[#c9aa68] no-underline transition-colors hover:bg-[#c9aa68]/10"
@@ -343,6 +347,23 @@ function PublicApp() {
             : 'max-w-2xl'
         }`}
       >
+        {(step === 1 && !hasSelectedPackage) || submitted ? (
+          <nav aria-label={t('shopServer')} className="mx-auto mb-7 flex max-w-2xl gap-2">
+            {PUBLIC_SHOP_SERVERS.map(server => (
+              <a
+                key={server}
+                href={server === 'v3' ? V3_SHOP_PATH : '/'}
+                aria-current={selectedServer === server ? 'page' : undefined}
+                className={`flex-1 rounded-xl border px-3 py-3 text-center text-sm font-bold no-underline ${selectedServer === server ? 'border-[#c9aa68] bg-[#c9aa68]/10 text-[#f1d487]' : 'border-[#3b414b] text-[#d9d5cc] hover:bg-[#181b21]'}`}
+              >
+                {PLAYCROWS_SERVERS[server].name}
+              </a>
+            ))}
+          </nav>
+        ) : (
+          <p className="mb-4 text-sm font-bold text-[#f1d487]">{PLAYCROWS_SERVERS[selectedServer].name}</p>
+        )}
+
         {submitted ? (
           <section className="mx-auto flex max-w-xl flex-col items-center rounded-2xl border border-[#c9aa68]/35 bg-[#111318] px-6 py-10 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-full border border-[#c9aa68]/40 bg-[#c9aa68]/10 text-3xl text-[#c9aa68]">
@@ -376,12 +397,12 @@ function PublicApp() {
           </section>
         ) : (
           <>
-            <StepProgress current={step} paymentMethod={form.paymentMethod} />
+            <StepProgress current={step} paymentMethod={form.paymentMethod} hasEventBonuses={hasEventBonuses} />
 
             {step === 1 && (
               <>
                 <nav
-                  className="mb-8 mt-8 grid grid-cols-2 gap-1 rounded-xl border border-[#292d34] bg-[#0f1115] p-1 sm:grid-cols-4"
+                  className={`mb-8 mt-8 grid grid-cols-2 gap-1 rounded-xl border border-[#292d34] bg-[#0f1115] p-1 ${hasEventBonuses ? 'sm:grid-cols-4' : ''}`}
                   aria-label="Support information"
                 >
                   <button
@@ -436,22 +457,22 @@ function PublicApp() {
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    className={tabClass('cumulative')}
-                    onClick={() => setActiveTab('cumulative')}
-                  >
-                    {t('cumulativeRewards')}
-                  </button>
-                  <button type="button" className={tabClass('mounts')} onClick={() => setActiveTab('mounts')}>
-                    {t('mountPreorderTitle')}
-                  </button>
+                  {hasEventBonuses && (
+                    <>
+                      <button type="button" className={tabClass('cumulative')} onClick={() => setActiveTab('cumulative')}>
+                        {t('cumulativeRewards')}
+                      </button>
+                      <button type="button" className={tabClass('mounts')} onClick={() => setActiveTab('mounts')}>
+                        {t('mountPreorderTitle')}
+                      </button>
+                    </>
+                  )}
                 </nav>
 
                 {activeTab === 'packages' &&
                   !hasSelectedPackage && (
                     <>
-                    <MountPreorderPromo campaign={mountCampaign} error={mountCampaignError} onView={() => setActiveTab('mounts')} />
+                    {hasEventBonuses && <MountPreorderPromo campaign={mountCampaign} error={mountCampaignError} onView={() => setActiveTab('mounts')} />}
                     <GiftPackages
                       server={selectedServer}
                       selectedPackageId={selectedPackageId}
@@ -460,7 +481,7 @@ function PublicApp() {
                     </>
                   )}
 
-                {activeTab === 'mounts' && (
+                {hasEventBonuses && activeTab === 'mounts' && (
                   <>
                     {mountCampaignError && <p role="status" className="mb-4 text-sm text-[#d8b978]">{t('mountPreorderStatusUnavailable')}</p>}
                     <MountPreorder campaignActive={mountCampaign?.active ?? null} onBrowsePackages={() => setActiveTab(hasSelectedPackage ? 'support' : 'packages')} />
@@ -500,14 +521,17 @@ function PublicApp() {
                         packageAmount={selectedPackage?.amount ?? 0}
                         packageTitle={selectedPackage?.title ?? ''}
                         packageCategory={selectedPackage?.category}
+                        packageId={selectedPackageId}
                         onUpdate={update}
                         onNext={next}
                       />
-                      <div className="mt-6"><MountPreorderPromo campaign={mountCampaign} error={mountCampaignError} compact onView={() => setActiveTab('mounts')} /></div>
+                      {hasEventBonuses && (
+                        <div className="mt-6"><MountPreorderPromo campaign={mountCampaign} error={mountCampaignError} compact onView={() => setActiveTab('mounts')} /></div>
+                      )}
                     </section>
                   )}
 
-                {activeTab === 'cumulative' && (
+                {hasEventBonuses && activeTab === 'cumulative' && (
                   <div className="space-y-6"><V1EventNotice server={selectedServer} /><CumulativeRewards server={selectedServer} /></div>
                 )}
               </>
@@ -541,6 +565,7 @@ function PublicApp() {
 
             {step === 4 && form.paymentMethod !== 'paypal' && (
               <StepReceipt
+                hasEventBonuses={hasEventBonuses}
                 data={form}
                 onUpdate={update}
                 onNext={next}
@@ -548,7 +573,7 @@ function PublicApp() {
               />
             )}
 
-            {step === 5 && (
+            {step === 5 && hasEventBonuses && (
               <StepBonus
                 server={selectedServer}
                 data={form}

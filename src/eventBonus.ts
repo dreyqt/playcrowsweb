@@ -12,6 +12,7 @@ export type EventBonusOption = {
 export const EVENT_BONUS_OPTION_COUNT: Record<PlayCrowsServer, number> = {
   v1: 7,
   v2: 6,
+  v3: 0,
 }
 
 export function normalizeEventNumber(value: unknown) {
@@ -24,8 +25,10 @@ export function normalizeEventNumber(value: unknown) {
 
 export function getEventBonusEntitlement(
   selectedPackageAmount: number | null,
-  packageQuantity: string | number
+  packageQuantity: string | number,
+  server: PlayCrowsServer = 'v1'
 ) {
+  if (EVENT_BONUS_OPTION_COUNT[server] === 0) return 0
   if (selectedPackageAmount === null || !Number.isFinite(selectedPackageAmount)) return 0
   const quantity = Math.max(1, Math.floor(Number(packageQuantity) || 1))
   return Math.max(0, Math.floor((selectedPackageAmount * quantity) / 100))
@@ -97,6 +100,7 @@ function rowsToOptions(
  * the new migration is being applied.
  */
 export async function fetchEventBonusOptions(server: PlayCrowsServer): Promise<EventBonusOption[]> {
+  if (EVENT_BONUS_OPTION_COUNT[server] === 0) return []
   const { data: rpcData, error: rpcError } = await supabase.rpc(
     'get_donation_event_bonus_catalog',
     { p_server: server }

@@ -8,13 +8,15 @@ import { BoostingBonusNotice } from '../BoostingBonusNotice'
 import { DecemberBonusNotice } from '../DecemberBonusNotice'
 import type { GiftPackageCategory } from '../../giftPackageData'
 import type { PlayCrowsServer } from '../../server'
+import { isLimitedV3Package } from '../../lib/boostingPurchaseLimit'
 
-export function StepAmount({ server, data, packageAmount, packageTitle, packageCategory, onUpdate, onNext }: {
+export function StepAmount({ server, data, packageAmount, packageTitle, packageCategory, packageId = null, onUpdate, onNext }: {
   server: PlayCrowsServer
   data: FormData
   packageAmount: number
   packageTitle: string
   packageCategory?: GiftPackageCategory
+  packageId?: string | null
   onUpdate: (partial: Partial<FormData>) => void
   onNext: () => void
 }) {
@@ -22,7 +24,8 @@ export function StepAmount({ server, data, packageAmount, packageTitle, packageC
   const quantity = Math.max(0, Math.floor(Number(data.packageQuantity) || 0))
   const totalUsd = packageAmount * quantity
   const cur = CURRENCY_META[data.currency]
-  const singlePurchase = server === 'v1' && packageCategory === 'boosting'
+  const v3SinglePurchase = isLimitedV3Package(server, packageId)
+  const singlePurchase = v3SinglePurchase || (server === 'v1' && packageCategory === 'boosting')
   const valid = quantity >= 1 && quantity <= (singlePurchase ? 1 : 999)
 
   const updateQuantity = (value: string) => {
@@ -70,7 +73,7 @@ export function StepAmount({ server, data, packageAmount, packageTitle, packageC
             <input type="number" min="1" max="999" inputMode="numeric" value={data.packageQuantity} onChange={event => updateQuantity(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border border-[#3b414b] bg-[#0d0f13] px-3 text-center text-lg font-bold text-[#eee9df] outline-none focus:border-[#c9aa68]" />
             <button type="button" aria-label={t('increaseQuantity')} onClick={() => updateQuantity(String(Math.min(999, quantity + 1)))} className="h-11 w-11 rounded-lg border border-[#3b414b] bg-[#0d0f13] text-xl font-bold">+</button>
           </div>}
-          <p className="mt-2 text-xs text-[#aaa49a]">{t(singlePurchase ? 'boostingV1Limit' : 'quantityExample')}</p>
+          <p className="mt-2 text-xs text-[#aaa49a]">{t(v3SinglePurchase ? 'v3SinglePurchase' : singlePurchase ? 'boostingV1Limit' : 'quantityExample')}</p>
         </label>
 
         <div className="mt-5 rounded-xl border border-[#c9aa68]/25 bg-[#c9aa68]/5 p-4">

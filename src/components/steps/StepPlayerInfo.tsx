@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormData } from '../../types'
 import type { PlayCrowsServer } from '../../server'
-import { BoostingPurchaseLimitError, checkBoostingPurchaseEligibility, isLimitedBoostingPackage } from '../../lib/boostingPurchaseLimit'
+import { BoostingPurchaseLimitError, checkLimitedPackageEligibility, isLimitedBoostingPackage, isLimitedV3Package } from '../../lib/boostingPurchaseLimit'
 import { useI18n } from '../../i18n'
 import { Btn, Card, Input } from '../ui'
 
@@ -18,7 +18,8 @@ export function StepPlayerInfo({ server, selectedPackageId, data, onUpdate, onNe
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
   const activeRequest = useRef<AbortController | null>(null)
-  const limited = isLimitedBoostingPackage(server, selectedPackageId)
+  const v3Limited = isLimitedV3Package(server, selectedPackageId)
+  const limited = v3Limited || isLimitedBoostingPackage(server, selectedPackageId)
 
   useEffect(() => () => activeRequest.current?.abort(), [])
 
@@ -30,11 +31,15 @@ export function StepPlayerInfo({ server, selectedPackageId, data, onUpdate, onNe
     setError('')
     setChecking(true)
     try {
-      await checkBoostingPurchaseEligibility(server, selectedPackageId, data.playerId, controller.signal,
+      await checkLimitedPackageEligibility(server, selectedPackageId, data.playerId, controller.signal,
         data.paymentMethod === 'paypal' && data.paypalPaymentStatus === 'COMPLETED' ? data.paypalOrderId : null)
       if (!controller.signal.aborted) onNext()
     } catch (cause) {
-      if (!controller.signal.aborted) setError(t(cause instanceof BoostingPurchaseLimitError ? 'boostingLimitReached' : 'boostingAvailabilityFailed'))
+      if (!controller.signal.aborted) {
+        const limitReached = v3Limited ? 'v3LimitReached' : 'boostingLimitReached'
+        const unavailable = v3Limited ? 'v3AvailabilityFailed' : 'boostingAvailabilityFailed'
+        setError(t(cause instanceof BoostingPurchaseLimitError ? limitReached : unavailable))
+      }
     } finally {
       if (!controller.signal.aborted) setChecking(false)
     }
@@ -48,7 +53,7 @@ export function StepPlayerInfo({ server, selectedPackageId, data, onUpdate, onNe
         <h2 className="text-2xl font-bold text-[#eee9df] mb-2">{t('playerInformation')}</h2>
         <p className="text-sm text-[#77746e] leading-relaxed">{t('playerInformationDesc')}</p>
       </div>
-      {limited && <p className="rounded-xl border border-[#c9aa68]/30 bg-[#c9aa68]/5 p-4 text-sm text-[#f1d487]">{t('boostingV1Limit')}</p>}
+      {limited && <p className="rounded-xl border border-[#c9aa68]/30 bg-[#c9aa68]/5 p-4 text-sm text-[#f1d487]">{t(v3Limited ? 'v3SinglePurchase' : 'boostingV1Limit')}</p>}
       <fieldset disabled={checking} className="min-w-0 border-0 p-0">
         <Card className="p-6 flex flex-col gap-5">
           <Input label={t('username')} placeholder={t('loginIdPlaceholder')} value={data.playerId} onChange={v => updatePlayer({ playerId: v })} />

@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n'
 import { useBonusI18n } from '../../bonusI18n'
 import type { PaymentMethod } from '../../types'
 
-export function StepProgress({ current, paymentMethod }: { current: number; paymentMethod: PaymentMethod | null }) {
+export function StepProgress({ current, paymentMethod, hasEventBonuses = true }: { current: number; paymentMethod: PaymentMethod | null; hasEventBonuses?: boolean }) {
   const { t } = useI18n()
   const { t: bonusText } = useBonusI18n()
   const steps = [
@@ -11,7 +11,7 @@ export function StepProgress({ current, paymentMethod }: { current: number; paym
     { id: 2, label: t('stepPlayerInfo') },
     { id: 3, label: t('stepPayment') },
     ...(paymentMethod === 'paypal' ? [] : [{ id: 4, label: t('stepReceipt') }]),
-    { id: 5, label: bonusText('stepBonus') },
+    ...(hasEventBonuses ? [{ id: 5, label: bonusText('stepBonus') }] : []),
     { id: 6, label: bonusText('stepReview') },
   ]
   const currentIndex = Math.max(0, steps.findIndex(step => step.id === current))

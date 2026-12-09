@@ -1,3 +1,5 @@
+import type { PlayCrowsServer } from '../server'
+
 export type DonationStatus = 'pending' | 'approved' | 'rejected'
 
 export interface DonationEventBonusSelection {
@@ -9,7 +11,7 @@ export interface DonationEventBonusSelection {
 
 export interface DonationRecord {
   id: string
-  server: 'v1' | 'v2'
+  server: PlayCrowsServer
   reference_code: string
   created_at: string
   player_id: string

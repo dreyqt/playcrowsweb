@@ -62,7 +62,7 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
   const packageQuantity = Math.max(1, Math.floor(Number(data.packageQuantity) || 1))
   const originalPackageAmount = selectedPackageAmount === null ? null : getPackageAmountInCurrency(selectedPackageAmount, data.currency, packageQuantity)
   const discountedPackageAmount = selectedPackageAmount === null ? null : getDiscountedPackageAmount(selectedPackageAmount, data.currency, packageQuantity)
-  const eventBonusEntitlement = getEventBonusEntitlement(selectedPackageAmount, packageQuantity)
+  const eventBonusEntitlement = getEventBonusEntitlement(selectedPackageAmount, packageQuantity, server)
   const eventBonusSelectionValid = isEventBonusSelectionValid(server, eventBonusEntitlement, data.eventBonusSelections, eventBonusOptions)
 
   const canSubmit = !isSubmitting &&
@@ -129,7 +129,7 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
         <DecemberBonusNotice compact />
       )}
 
-      <Card className="p-5">
+      {server !== 'v3' && <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-bold text-[#eee9df]">{bonusText('bonusRewards')}</h3>
           <button type="button" onClick={onBack} disabled={isSubmitting} className="min-h-11 rounded-lg border border-[#c9aa68]/40 px-3 py-2 text-xs font-semibold text-[#c9aa68] disabled:opacity-40">
@@ -153,7 +153,7 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
           </div>
         )}
         {!eventBonusSelectionValid && <p role="alert" className="mt-3 text-sm text-[#ef8b8b]">{bonusText('selectionInvalid')}</p>}
-      </Card>
+      </Card>}
 
       <div className="rounded-xl border border-[#c9aa68]/25 bg-[#c9aa68]/5 px-4 py-4">
         <div className="text-sm font-bold text-[#c9aa68]">{t('whatNext')}</div>

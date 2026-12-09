@@ -37,6 +37,7 @@ function loadSource(path, names, overrides = {}) {
     .replace(/^export default /gm, 'const app = ')
     .replace(/^export /gm, '')
   const sandbox = {
+    V3_GIFT_PACKAGES: [],
     Date, Request, Response, btoa, crypto,
     console: { error() {}, warn() {}, log() {} },
     Deno: { env: { get: () => 'local-test-value' } },

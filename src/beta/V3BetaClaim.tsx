@@ -3,6 +3,8 @@ import type { FormEvent } from 'react'
 import CrowLogo from '../assets/playcrows-icon.jpg'
 import { supabase } from '../lib/supabase'
 import { V3_BETA, V3_BETA_COPY, getV3Announcement } from './v3Beta'
+import { V3_SHOP_PATH } from '../server'
+import { v3ShopTranslations } from '../v3ShopTranslations'
 import { V3_BETA_RETRY } from './v3BetaRetry'
 
 type Locale = 'en' | 'ko' | 'th' | 'pt' | 'zh-TW' | 'ru'
@@ -149,7 +151,10 @@ export function V3BetaClaim(){
         <a href={V3_BETA.android} className="flex min-h-12 items-center justify-center rounded-xl border border-[#a78bfa]/60 bg-[#8b5cf6]/15 px-4 py-3 text-center text-sm font-bold text-[#ddd0ff] no-underline hover:bg-[#8b5cf6]/25">{launch.android} ↗</a>
         <a href={V3_BETA.registration} target="_blank" rel="noopener noreferrer" className="flex min-h-12 items-center justify-center rounded-xl bg-[#d3ad62] px-4 py-3 text-center text-sm font-black text-[#17120a] no-underline hover:bg-[#e4c77f] sm:col-span-2">{launch.register} ↗</a>
       </div>
-      <a href="/" className="mt-5 inline-block text-xs font-bold text-[#aaa49a] no-underline hover:text-[#d3ad62]">← {launch.back}</a>
+      <div className="mt-5 flex flex-wrap items-center gap-4 text-xs font-bold">
+        <a href="/" className="text-[#aaa49a] no-underline hover:text-[#d3ad62]">← {launch.back}</a>
+        <a href={V3_SHOP_PATH} className="text-[#ddd0ff] no-underline hover:text-[#d3ad62]">{v3ShopTranslations[locale].v3Shop} →</a>
+      </div>
     </section>
     <section className="overflow-hidden rounded-3xl border border-[#d3ad62]/30 bg-[#111318] p-6 sm:p-9"><div className="text-xs font-black uppercase tracking-[.2em] text-[#d3ad62]">PlayCrows V3</div><h2 className="mt-3 text-2xl font-black">{t.title}</h2><p className="mt-3 text-sm leading-6 text-[#9a958d]">{t.subtitle}</p><div className="mt-6 rounded-xl border border-[#ef4444]/30 bg-[#ef4444]/8 px-4 py-3 text-sm font-semibold leading-6 text-[#ff9b9b]">⚠ {t.warning}</div></section>
   <nav className="mt-6 grid grid-cols-2 rounded-xl border border-[#292d34] bg-[#111318] p-1" aria-label="Beta claim sections"><button type="button" disabled={submitting} onClick={openClaimTab} className={`rounded-lg px-4 py-3 text-sm font-black transition ${activeSection==='claim'?'bg-[#d3ad62] text-[#17120a]':'text-[#aaa49a] hover:text-[#eee9df]'}`}>🎁 {TAB_TEXT[locale].claim}</button><button type="button" disabled={submitting} onClick={()=>setActiveSection('results')} className={`rounded-lg px-4 py-3 text-sm font-black transition ${activeSection==='results'?'bg-[#d3ad62] text-[#17120a]':'text-[#aaa49a] hover:text-[#eee9df]'}`}>📋 {TAB_TEXT[locale].results}</button></nav>

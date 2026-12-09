@@ -1,4 +1,5 @@
 import type { PlayCrowsServer } from './server'
+import { V3_GIFT_PACKAGES } from './v3GiftPackages'
 
 export interface GiftReward {
   name: string
@@ -6,6 +7,7 @@ export interface GiftReward {
 }
 
 export type GiftPackageCategory = 'currency' | 'support' | 'september-supply' | 'october-supply' | 'november-supply' | 'december-supply' | 'boosting'
+  | 'v3-starter' | 'v3-diamond-summon' | 'v3-crafting-support'
 
 export interface GiftPackage {
   id: string
@@ -1375,6 +1377,7 @@ export const v2GiftPackages: GiftPackage[] = historicalV2GiftPackages.filter(
 export const giftPackagesByServer: Record<PlayCrowsServer, GiftPackage[]> = {
   v1: v1GiftPackages,
   v2: v2GiftPackages,
+  v3: V3_GIFT_PACKAGES,
 }
 
 export function getGiftPackages(server: PlayCrowsServer) {
@@ -1390,6 +1393,7 @@ export function findGiftPackage(server: PlayCrowsServer, id: string | null) {
  */
 export function getHistoricalGiftPackages(server: PlayCrowsServer) {
   const current = getGiftPackages(server)
+  if (server === 'v3') return current
   const currentIds = new Set(current.map(item => item.id))
   const archived = server === 'v1' ? historicalV1GiftPackages : historicalV2GiftPackages
   return [...current, ...archived.filter(item => !currentIds.has(item.id))]

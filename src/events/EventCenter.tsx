@@ -33,7 +33,7 @@ const dateLabel = (value: string | null) => {
   return Number.isNaN(date.getTime()) ? null : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-const LATEST_CLIENT_DOWNLOADS: Record<PlayCrowsServer, { pc: string; android: string }> = {
+const LATEST_CLIENT_DOWNLOADS: Record<Exclude<PlayCrowsServer, 'v3'>, { pc: string; android: string }> = {
   v1: {
     pc: 'https://download.playcrows.com/p/PlayV1-PC-all-19.zip',
     android: 'https://download.playcrows.com/p/PlayAZ-v1-all-19.apk',
@@ -61,6 +61,7 @@ const MULTI_LANGUAGE_CLIENT_LABEL: Record<LanguageCode, string> = {
 const LEGACY_LANGUAGE_LINE = /^(?:🇺🇸\s*)?English$|^(?:🇰🇷\s*)?Korean$|^(?:🇹🇼\s*)?Taiwan(?:ese)?$/i
 
 function normalizeDownloadText(text: string, server: PlayCrowsServer, language: LanguageCode): string {
+  if (server === 'v3') return text
   const latest = LATEST_CLIENT_DOWNLOADS[server]
   const pcPattern = server === 'v1'
     ? /https?:\/\/download\.playcrows\.com\/(?:p|pv1)\/PlayV1-PC-[A-Za-z0-9._-]+\.zip/gi
