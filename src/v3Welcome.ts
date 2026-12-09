@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { PlayCrowsServer } from './server'
 
 export const V3_WELCOME_START = '2026-12-08T16:00:00.000Z'
-export const V3_WELCOME_END = '2026-12-09T16:00:00.000Z'
+export const V3_WELCOME_END = '2026-12-10T15:59:00.000Z'
 export const V3_WELCOME_CODE = 'V3WELCOME10'
 export const V3_WELCOME_PERCENT = 10
 export type V3WelcomeDiscount = 0 | typeof V3_WELCOME_PERCENT

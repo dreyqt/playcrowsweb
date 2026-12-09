@@ -77,6 +77,7 @@ const REWARD_ICON_ALIASES: Record<string, string> = {
   'Night Crows Gear I x11 Selection Chest (Bound)': 'gear-chest.png',
   'Night Crows Gear II x11 Selection Chest (Bound)': 'gear-chest.png',
   'Night Crows Gear III x11 Selection Chest (Bound)': 'gear-chest.png',
+  'Night Crows Gear I/II/III/IV x11 Selection Chest (Bound)': 'Night Crows Gear x11 Selection Chest (Bound).png',
   'Radiant Enhancement Scroll Selection Chest (Bound)': 'enhance_radiance_scroll_box.png',
   'Time Charging Device - Harpenon Sanctum (Attribution)': 'time_charging_harpenon.png',
   'Time Charging Device - Harpenon Sanctum (Bound)': 'time_charging_harpenon.png',

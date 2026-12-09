@@ -2,6 +2,8 @@
 
 This build removes Paddle from the public payment-method selector and restores PayPal Standard Checkout. Existing historical Paddle records and backend fields are intentionally retained.
 
+V3 checkout and recovery use the same PayPal account as V1. A V1-specific client ID and secret, when configured, apply to both shops. The PayPal order still identifies the shop server and gift pack independently.
+
 ## 1. Create a REST app in the NEW PayPal Business account
 
 In the PayPal Developer Dashboard while signed into the Business account that will receive the funds, create a Live REST app. Copy the Live Client ID and Live Secret. Do not put the secret in Vercel.

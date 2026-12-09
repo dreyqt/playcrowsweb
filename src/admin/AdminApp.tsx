@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { DonationRecord, DonationStatus } from './types'
 import { boostingAccessoryRewards, boostingWeaponRewards, findGiftPackage } from '../giftPackageData'
+import { V3_STARTER_GEAR_SELECTION_NAME, V3_STARTER_LEGACY_GEAR_REWARDS, V3_STARTER_PACKAGE_ID } from '../v3GiftPackages'
 import { MountPreorderCampaignControl, MountPreorderProgress } from './MountPreorders'
 import type { PlayCrowsServer } from '../server'
 
@@ -286,7 +287,7 @@ function getPackageCategory(packageId: string | null | undefined) {
 function getPackageDisplayName(donation: DonationRecord) {
   if (donation.server === 'v3') {
     const pack = findGiftPackage('v3', donation.selected_package_id)
-    if (pack) return `${pack.title} · $${pack.amount.toLocaleString()} USD`
+    if (pack) return `${donation.selected_package_title?.trim() || pack.title} · $${pack.amount.toLocaleString()} USD`
   }
   if (donation.selected_package_id?.startsWith('currency-')) {
     const amount = Number(donation.selected_package_amount)
@@ -310,7 +311,12 @@ function getV3OrderRewards(donation: DonationRecord) {
   if (donation.server !== 'v3') return []
   const pack = findGiftPackage('v3', donation.selected_package_id)
   const quantity = Math.max(1, donation.package_quantity ?? 1)
-  return (pack?.rewards ?? []).map(({ name, quantity: perPack = 1 }) => ({ name, quantity: perPack * quantity }))
+  const rewards = pack?.rewards ?? []
+  const legacyStarter = donation.selected_package_id === V3_STARTER_PACKAGE_ID && !donation.v3_starter_gear_selection
+  const orderRewards = legacyStarter
+    ? rewards.flatMap(reward => reward.name === V3_STARTER_GEAR_SELECTION_NAME ? V3_STARTER_LEGACY_GEAR_REWARDS : [reward])
+    : rewards
+  return orderRewards.map(({ name, quantity: perPack = 1 }) => ({ name, quantity: perPack * quantity }))
 }
 
 function getDefaultItemsDelivered(donation: DonationRecord) {
@@ -648,7 +654,7 @@ export function AdminApp() {
     const { data, error } = await supabase
       .from('donations')
       .select(
-        'id, server, reference_code, created_at, player_id, username, currency, amount, promo_code, discount_percent, selected_package_amount, selected_package_id, selected_package_title, package_quantity, cumulative_credit_usd, boosting_bonus_rewards, additional_notes, payment_method, receipt_path, receipt_original_name, receipt_mime_type, receipt_size_bytes, status, admin_notes, discord_message_id, paypal_order_id, paypal_capture_id, paypal_transaction_id, paypal_payer_email, paddle_transaction_id, payment_verified_at, fulfillment_status, fulfilled_at, fulfillment_notes, delivered_to, items_delivered, backend_ledger_timestamp, fulfillment_evidence_path, fulfillment_evidence_name, fulfillment_evidence_mime_type, fulfillment_evidence_size_bytes, fulfilled_by, event_bonus_key, event_bonus_name, event_bonus_eligible, event_bonus_reserved_at, october_bonus_name, october_bonus_eligible, october_verified_total_usd, october_bonus_reserved_at, december_bonus_name, december_bonus_eligible, december_verified_total_usd, december_bonus_reserved_at, december_bonus_delivered_at, event_bonus_selections, event_bonus_selection_count, submission_ip_hash, submission_device_id'
+        'id, server, reference_code, created_at, player_id, username, currency, amount, promo_code, discount_percent, selected_package_amount, selected_package_id, selected_package_title, v3_starter_gear_selection, package_quantity, cumulative_credit_usd, boosting_bonus_rewards, additional_notes, payment_method, receipt_path, receipt_original_name, receipt_mime_type, receipt_size_bytes, status, admin_notes, discord_message_id, paypal_order_id, paypal_capture_id, paypal_transaction_id, paypal_payer_email, paddle_transaction_id, payment_verified_at, fulfillment_status, fulfilled_at, fulfillment_notes, delivered_to, items_delivered, backend_ledger_timestamp, fulfillment_evidence_path, fulfillment_evidence_name, fulfillment_evidence_mime_type, fulfillment_evidence_size_bytes, fulfilled_by, event_bonus_key, event_bonus_name, event_bonus_eligible, event_bonus_reserved_at, october_bonus_name, october_bonus_eligible, october_verified_total_usd, october_bonus_reserved_at, december_bonus_name, december_bonus_eligible, december_verified_total_usd, december_bonus_reserved_at, december_bonus_delivered_at, event_bonus_selections, event_bonus_selection_count, submission_ip_hash, submission_device_id'
       )
       .order('created_at', { ascending: false })
       .limit(500)
@@ -1000,7 +1006,7 @@ const openReceipt = async () => {
       })
       .eq('id', selected.id)
       .select(
-        'id, server, reference_code, created_at, player_id, username, currency, amount, promo_code, discount_percent, selected_package_amount, selected_package_id, selected_package_title, package_quantity, cumulative_credit_usd, boosting_bonus_rewards, additional_notes, payment_method, receipt_path, receipt_original_name, receipt_mime_type, receipt_size_bytes, status, admin_notes, discord_message_id, paypal_order_id, paypal_capture_id, paypal_transaction_id, paypal_payer_email, paddle_transaction_id, payment_verified_at, fulfillment_status, fulfilled_at, fulfillment_notes, delivered_to, items_delivered, backend_ledger_timestamp, fulfillment_evidence_path, fulfillment_evidence_name, fulfillment_evidence_mime_type, fulfillment_evidence_size_bytes, fulfilled_by, event_bonus_key, event_bonus_name, event_bonus_eligible, event_bonus_reserved_at, october_bonus_name, october_bonus_eligible, october_verified_total_usd, october_bonus_reserved_at, december_bonus_name, december_bonus_eligible, december_verified_total_usd, december_bonus_reserved_at, december_bonus_delivered_at, event_bonus_selections, event_bonus_selection_count, submission_ip_hash, submission_device_id'
+        'id, server, reference_code, created_at, player_id, username, currency, amount, promo_code, discount_percent, selected_package_amount, selected_package_id, selected_package_title, v3_starter_gear_selection, package_quantity, cumulative_credit_usd, boosting_bonus_rewards, additional_notes, payment_method, receipt_path, receipt_original_name, receipt_mime_type, receipt_size_bytes, status, admin_notes, discord_message_id, paypal_order_id, paypal_capture_id, paypal_transaction_id, paypal_payer_email, paddle_transaction_id, payment_verified_at, fulfillment_status, fulfilled_at, fulfillment_notes, delivered_to, items_delivered, backend_ledger_timestamp, fulfillment_evidence_path, fulfillment_evidence_name, fulfillment_evidence_mime_type, fulfillment_evidence_size_bytes, fulfilled_by, event_bonus_key, event_bonus_name, event_bonus_eligible, event_bonus_reserved_at, october_bonus_name, october_bonus_eligible, october_verified_total_usd, october_bonus_reserved_at, december_bonus_name, december_bonus_eligible, december_verified_total_usd, december_bonus_reserved_at, december_bonus_delivered_at, event_bonus_selections, event_bonus_selection_count, submission_ip_hash, submission_device_id'
       )
       .single()
 

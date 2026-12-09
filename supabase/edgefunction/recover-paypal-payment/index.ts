@@ -37,7 +37,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-interface GiftPackageDefinition { title: string; amount: number }
+interface GiftPackageDefinition { title: string; amount: number; previousTitle?: string }
 
 // Recovery also retains retired packages to fulfill payments already completed.
 // Active checkout and donation submission do not accept the August packages.
@@ -120,16 +120,21 @@ const V2_GIFT_PACKAGES: Record<string, GiftPackageDefinition> = {
   'boosting-500': { title: 'BOOSTING PACKAGE', amount: 500 },
   'boosting-1000': { title: 'BOOSTING PACKAGE', amount: 1000 },
 }
+// Provider reference for the updated Starter rewards. The internal purchase limit still uses v3-starter-50.
+const V3_STARTER_GEAR_REFERENCE = 'v3-starter-50-gear-selection'
+
 const V3_GIFT_PACKAGES: Record<string, GiftPackageDefinition> = {
+  'v3-gift-10': { title: 'V3 $10 Pack', amount: 10 },
+  'v3-gift-20': { title: 'V3 $20 Pack', amount: 20 },
   'v3-starter-50': { title: 'Starter Boost Package', amount: 50 },
   'v3-diamond-summon-100': { title: 'V3 Diamond & Summon I', amount: 100 },
   'v3-diamond-summon-200': { title: 'V3 Diamond & Summon II', amount: 200 },
   'v3-diamond-summon-500': { title: 'V3 Diamond & Summon III', amount: 500 },
-  'v3-diamond-summon-1000': { title: 'V3 Diamond & Summon III', amount: 1000 },
+  'v3-diamond-summon-1000': { title: 'V3 Diamond & Summon IV', amount: 1000, previousTitle: 'V3 Diamond & Summon III' },
   'v3-crafting-support-100': { title: 'Crafting & Refinement Support I', amount: 100 },
   'v3-crafting-support-200': { title: 'Crafting & Refinement Support II', amount: 200 },
-  'v3-crafting-support-500': { title: 'Crafting & Refinement Master', amount: 500 },
-  'v3-crafting-support-1000': { title: 'Crafting & Refinement Master', amount: 1000 },
+  'v3-crafting-support-500': { title: 'Crafting & Refinement Master I', amount: 500, previousTitle: 'Crafting & Refinement Master' },
+  'v3-crafting-support-1000': { title: 'Crafting & Refinement Master II', amount: 1000, previousTitle: 'Crafting & Refinement Master' },
   'v3-progression-200': { title: 'Additional Progression Support', amount: 200 },
 }
 
@@ -141,7 +146,7 @@ type PlayCrowsServer = keyof typeof GIFT_PACKAGES_BY_SERVER
 const V3_WELCOME_CODE = 'V3WELCOME10'
 const V3_WELCOME_PERCENT = 10
 const V3_WELCOME_START = Date.parse('2026-12-08T16:00:00Z')
-const V3_WELCOME_END = Date.parse('2026-12-09T16:00:00Z')
+const V3_WELCOME_END = Date.parse('2026-12-10T15:59:00Z')
 
 function isV3WelcomeActive(timestamp: number) {
   return timestamp >= V3_WELCOME_START && timestamp < V3_WELCOME_END
@@ -166,9 +171,11 @@ const EARLY_PROMO_END_TIMESTAMP = Date.parse('2026-09-27T16:00:00.000Z')
 function jsonResponse(body: unknown, status = 200) { return Response.json(body, { status, headers: CORS_HEADERS }) }
 function getPayPalBaseUrl() { return Deno.env.get('PAYPAL_ENV')?.toLowerCase() === 'sandbox' ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com' }
 function getPayPalCredentials(server: PlayCrowsServer) {
-  const suffix = server.toUpperCase()
-  const clientId = Deno.env.get(`PAYPAL_CLIENT_ID_${suffix}`) || (server === 'v3' ? undefined : Deno.env.get('PAYPAL_CLIENT_ID'))
-  const clientSecret = Deno.env.get(`PAYPAL_CLIENT_SECRET_${suffix}`) || (server === 'v3' ? undefined : Deno.env.get('PAYPAL_CLIENT_SECRET'))
+  // V3 uses the same merchant credentials as V1. Order metadata still uses the shop server.
+  const merchant = server === 'v3' ? 'v1' : server
+  const suffix = merchant.toUpperCase()
+  const clientId = Deno.env.get(`PAYPAL_CLIENT_ID_${suffix}`) || Deno.env.get('PAYPAL_CLIENT_ID')
+  const clientSecret = Deno.env.get(`PAYPAL_CLIENT_SECRET_${suffix}`) || Deno.env.get('PAYPAL_CLIENT_SECRET')
   if (!clientId || !clientSecret) throw new Error('PayPal server credentials are not configured.')
   return { clientId, clientSecret }
 }
@@ -226,12 +233,13 @@ function isV3LimitedPackage(server: string, packageId: string) {
 function inferPackage(server: PlayCrowsServer, title: string, quantity: number, totalPaid: number, referenceId?: unknown, invoiceId?: unknown) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) return null
   if (server === 'v3') {
-    if (typeof referenceId !== 'string' || !Object.hasOwn(V3_GIFT_PACKAGES, referenceId)) return null
-    const item = V3_GIFT_PACKAGES[referenceId]
+    const packageId = referenceId === V3_STARTER_GEAR_REFERENCE ? 'v3-starter-50' : referenceId
+    if (typeof packageId !== 'string' || !Object.hasOwn(V3_GIFT_PACKAGES, packageId)) return null
+    const item = V3_GIFT_PACKAGES[packageId]
     const discountPercent = getV3PaidDiscount(item.amount * quantity, totalPaid, invoiceId)
-    if (item.title !== title || discountPercent === null ||
-        (isV3LimitedPackage(server, referenceId) && quantity !== 1)) return null
-    return { id: referenceId, ...item, promoCode: discountPercent > 0 ? V3_WELCOME_CODE : null, discountPercent }
+    if ((item.title !== title && item.previousTitle !== title) || discountPercent === null ||
+        (isV3LimitedPackage(server, packageId) && quantity !== 1)) return null
+    return { id: packageId, ...item, promoCode: discountPercent > 0 ? V3_WELCOME_CODE : null, discountPercent }
   }
   const unitPaid = Math.round((totalPaid / quantity) * 100) / 100
   const catalog = Object.entries(GIFT_PACKAGES_BY_SERVER[server]).filter(([, item]) => item.title.toLowerCase() === title.toLowerCase())
@@ -323,11 +331,12 @@ export default {
         selected_package_amount: recoveredPackage.amount, selected_package_id: recoveredPackage.id, selected_package_title: recoveredPackage.title,
         cumulative_credit_usd: getCumulativeCreditUsd(server, recoveredPackage.id, recoveredPackage.amount, description.quantity, captureTimestamp),
         boosting_bonus_rewards: getBoostingBonusRewards(recoveredPackage.id, description.quantity),
+        v3_starter_gear_selection: server === 'v3' && unit?.reference_id === V3_STARTER_GEAR_REFERENCE,
         package_quantity: description.quantity, additional_notes: 'Recovered from a completed PayPal checkout after the customer closed the Donation Center before final submission.',
         payment_method: 'paypal', paypal_order_id: String(order.id), paypal_capture_id: String(capture.id), paypal_payment_status: 'COMPLETED',
         paypal_payer_email: payerEmail, paypal_transaction_id: String(capture.id), payment_verified_at: verifiedAt, promo_code: recoveredPackage.promoCode, discount_percent: recoveredPackage.discountPercent,
         status: 'pending', admin_notes: `Recovered from PayPal by ${user.email ?? user.id}. Original PayPal ID entered: ${inputId}.`,
-      }).select('id, reference_code, created_at, server, player_id, username, selected_package_id, selected_package_title, package_quantity, cumulative_credit_usd, boosting_bonus_rewards, amount, currency, paypal_order_id, paypal_capture_id, payment_verified_at, event_bonus_name, event_bonus_eligible, october_bonus_name, october_bonus_eligible, october_verified_total_usd, december_bonus_name, december_bonus_eligible, december_verified_total_usd, december_bonus_reserved_at, december_bonus_delivered_at').single()
+      }).select('id, reference_code, created_at, server, player_id, username, selected_package_id, selected_package_title, v3_starter_gear_selection, package_quantity, cumulative_credit_usd, boosting_bonus_rewards, amount, currency, paypal_order_id, paypal_capture_id, payment_verified_at, event_bonus_name, event_bonus_eligible, october_bonus_name, october_bonus_eligible, october_verified_total_usd, december_bonus_name, december_bonus_eligible, december_verified_total_usd, december_bonus_reserved_at, december_bonus_delivered_at').single()
       if (insertError || !donation) {
         console.error('Recovered PayPal donation insert error:', insertError)
         if (insertError?.message?.includes('V1_BOOSTING_LIMIT')) return jsonResponse({

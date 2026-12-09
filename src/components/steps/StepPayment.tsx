@@ -51,8 +51,9 @@ const paypalSdkPromises: Partial<Record<PlayCrowsServer, Promise<void>>> = {}
 
 function getPayPalClientId(server: PlayCrowsServer) {
   const env = import.meta.env as Record<string, string | undefined>
-  const serverClientId = env[`VITE_PAYPAL_CLIENT_ID_${server.toUpperCase()}`]?.trim()
-  return server === 'v3' ? serverClientId : serverClientId || env.VITE_PAYPAL_CLIENT_ID
+  const merchant = server === 'v3' ? 'v1' : server
+  const merchantClientId = env[`VITE_PAYPAL_CLIENT_ID_${merchant.toUpperCase()}`]?.trim()
+  return merchantClientId || env.VITE_PAYPAL_CLIENT_ID?.trim()
 }
 
 function loadPayPalSdk(server: PlayCrowsServer) {

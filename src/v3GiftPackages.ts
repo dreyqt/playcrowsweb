@@ -1,9 +1,54 @@
 import type { GiftPackage } from './giftPackageData'
 
-// PlayCrows V3 gift packs from the SERVER SETTINGS sheet in New setting.xlsx.
+export const V3_STARTER_PACKAGE_ID = 'v3-starter-50'
+export const V3_STARTER_GEAR_SELECTION_NAME = 'Night Crows Gear I/II/III/IV x11 Selection Chest (Bound)'
+
+export const V3_STARTER_LEGACY_GEAR_REWARDS: GiftPackage['rewards'] = [
+  { name: 'Night Crows Gear I x11 Selection Chest (Bound)', quantity: 5 },
+  { name: 'Night Crows Gear II x11 Selection Chest (Bound)', quantity: 5 },
+  { name: 'Night Crows Gear III x11 Selection Chest (Bound)', quantity: 5 },
+]
+
+// PlayCrows V3 gift packs from the SERVER SETTINGS worksheets and shop updates.
 export const V3_GIFT_PACKAGES: GiftPackage[] = [
   {
-    id: "v3-starter-50",
+    id: "v3-gift-10",
+    category: "v3-starter",
+    title: "V3 $10 Pack",
+    amount: 10,
+    rewards: [
+      { name: "Diamond", quantity: 110_000 },
+      { name: "Gold Chest (Bound)", quantity: 150 },
+      { name: "Sunset's Splendid Mount Summon x11 (Bound)", quantity: 15 },
+      { name: "Sunset's Splendid Weapon Style Summon x11 (Bound)", quantity: 15 },
+      { name: V3_STARTER_GEAR_SELECTION_NAME, quantity: 4 },
+      { name: "Pupil Aircraft Toolbox (Bound)", quantity: 5 },
+      { name: "Artisan's Aircraft Toolbox (Bound)", quantity: 2 },
+      { name: "Morion (Bound)", quantity: 225 },
+      { name: "Time Recharger Selection Chest (Bound)", quantity: 5 },
+      { name: "Element Extraction of Harmony (Bound)", quantity: 110 },
+    ],
+  },
+  {
+    id: "v3-gift-20",
+    category: "v3-starter",
+    title: "V3 $20 Pack",
+    amount: 20,
+    rewards: [
+      { name: "Diamond", quantity: 225_000 },
+      { name: "Gold Chest (Bound)", quantity: 350 },
+      { name: "Sunset's Splendid Mount Summon x11 (Bound)", quantity: 25 },
+      { name: "Sunset's Splendid Weapon Style Summon x11 (Bound)", quantity: 25 },
+      { name: V3_STARTER_GEAR_SELECTION_NAME, quantity: 8 },
+      { name: "Pupil Aircraft Toolbox (Bound)", quantity: 12 },
+      { name: "Artisan's Aircraft Toolbox (Bound)", quantity: 2 },
+      { name: "Morion (Bound)", quantity: 450 },
+      { name: "Time Recharger Selection Chest (Bound)", quantity: 15 },
+      { name: "Element Extraction of Harmony (Bound)", quantity: 230 },
+    ],
+  },
+  {
+    id: V3_STARTER_PACKAGE_ID,
     category: "v3-starter",
     title: "Starter Boost Package",
     amount: 50,
@@ -12,9 +57,7 @@ export const V3_GIFT_PACKAGES: GiftPackage[] = [
       { name: "Gold Chest (Bound)", quantity: 1_000 },
       { name: "Sunset's Splendid Mount Summon x11 (Bound)", quantity: 50 },
       { name: "Sunset's Splendid Weapon Style Summon x11 (Bound)", quantity: 50 },
-      { name: "Night Crows Gear I x11 Selection Chest (Bound)", quantity: 5 },
-      { name: "Night Crows Gear II x11 Selection Chest (Bound)", quantity: 5 },
-      { name: "Night Crows Gear III x11 Selection Chest (Bound)", quantity: 5 },
+      { name: V3_STARTER_GEAR_SELECTION_NAME, quantity: 600 },
       { name: "Pupil Aircraft Toolbox (Bound)", quantity: 25 },
       { name: "Artisan's Aircraft Toolbox (Bound)", quantity: 5 },
       { name: "Morion (Bound)", quantity: 1_000 },
@@ -90,7 +133,7 @@ export const V3_GIFT_PACKAGES: GiftPackage[] = [
   {
     id: "v3-diamond-summon-1000",
     category: "v3-diamond-summon",
-    title: "V3 Diamond & Summon III",
+    title: "V3 Diamond & Summon IV",
     amount: 1000,
     rewards: [
       { name: "Diamond", quantity: 13_000_000 },
@@ -162,7 +205,7 @@ export const V3_GIFT_PACKAGES: GiftPackage[] = [
   {
     id: "v3-crafting-support-500",
     category: "v3-crafting-support",
-    title: "Crafting & Refinement Master",
+    title: "Crafting & Refinement Master I",
     amount: 500,
     rewards: [
       { name: "Metal Fragment (Bound)", quantity: 30_000 },
@@ -187,7 +230,7 @@ export const V3_GIFT_PACKAGES: GiftPackage[] = [
   {
     id: "v3-crafting-support-1000",
     category: "v3-crafting-support",
-    title: "Crafting & Refinement Master",
+    title: "Crafting & Refinement Master II",
     amount: 1000,
     rewards: [
       { name: "Metal Fragment (Bound)", quantity: 70_000 },

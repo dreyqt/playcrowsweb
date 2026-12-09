@@ -1,6 +1,7 @@
 import type { FormData as DonationFormData } from '../types'
 import type { PlayCrowsServer } from '../server'
 import { CURRENCY_META } from '../constants'
+import { V3_STARTER_PACKAGE_ID } from '../v3GiftPackages'
 
 export interface DonationResponse {
   success: true
@@ -75,6 +76,9 @@ export async function submitDonation({
   if (selectedPackageAmount !== null) body.append('selectedPackageAmount', String(selectedPackageAmount))
   if (selectedPackageId) body.append('selectedPackageId', selectedPackageId)
   if (selectedPackageTitle) body.append('selectedPackageTitle', selectedPackageTitle)
+  if (server === 'v3' && selectedPackageId === V3_STARTER_PACKAGE_ID) {
+    body.append('v3StarterGearSelection', 'true')
+  }
   if (data.additionalNotes.trim()) body.append('additionalNotes', data.additionalNotes.trim())
   body.append('eventBonusSelections', JSON.stringify(data.eventBonusSelections ?? {}))
   if (promoCode) body.append('promoCode', promoCode)

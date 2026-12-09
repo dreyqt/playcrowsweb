@@ -23,6 +23,7 @@ export interface DonationRecord {
   selected_package_amount: number | string | null
   selected_package_id: string | null
   selected_package_title: string | null
+  v3_starter_gear_selection?: boolean
   package_quantity: number | null
   cumulative_credit_usd: number | string | null
   boosting_bonus_rewards: Array<{ name: string; quantity: number }> | null

@@ -44,6 +44,7 @@ async function checkBoostingEligibility(client: any, playerId: string, packageId
 interface GiftPackageDefinition {
   title: string
   amount: number
+  previousTitle?: string
 }
 
 /* Keep synchronized with src/giftPackageData.ts and submit-donation. */
@@ -124,16 +125,21 @@ const V2_GIFT_PACKAGES: Record<string, GiftPackageDefinition> = {
   'boosting-500': { title: 'BOOSTING PACKAGE', amount: 500 },
   'boosting-1000': { title: 'BOOSTING PACKAGE', amount: 1000 },
 }
+// Provider reference for the updated Starter rewards. The internal purchase limit still uses v3-starter-50.
+const V3_STARTER_GEAR_REFERENCE = 'v3-starter-50-gear-selection'
+
 const V3_GIFT_PACKAGES: Record<string, GiftPackageDefinition> = {
+  'v3-gift-10': { title: 'V3 $10 Pack', amount: 10 },
+  'v3-gift-20': { title: 'V3 $20 Pack', amount: 20 },
   'v3-starter-50': { title: 'Starter Boost Package', amount: 50 },
   'v3-diamond-summon-100': { title: 'V3 Diamond & Summon I', amount: 100 },
   'v3-diamond-summon-200': { title: 'V3 Diamond & Summon II', amount: 200 },
   'v3-diamond-summon-500': { title: 'V3 Diamond & Summon III', amount: 500 },
-  'v3-diamond-summon-1000': { title: 'V3 Diamond & Summon III', amount: 1000 },
+  'v3-diamond-summon-1000': { title: 'V3 Diamond & Summon IV', amount: 1000, previousTitle: 'V3 Diamond & Summon III' },
   'v3-crafting-support-100': { title: 'Crafting & Refinement Support I', amount: 100 },
   'v3-crafting-support-200': { title: 'Crafting & Refinement Support II', amount: 200 },
-  'v3-crafting-support-500': { title: 'Crafting & Refinement Master', amount: 500 },
-  'v3-crafting-support-1000': { title: 'Crafting & Refinement Master', amount: 1000 },
+  'v3-crafting-support-500': { title: 'Crafting & Refinement Master I', amount: 500, previousTitle: 'Crafting & Refinement Master' },
+  'v3-crafting-support-1000': { title: 'Crafting & Refinement Master II', amount: 1000, previousTitle: 'Crafting & Refinement Master' },
   'v3-progression-200': { title: 'Additional Progression Support', amount: 200 },
 }
 
@@ -154,7 +160,7 @@ function isRetiredMonthlyPackage(packageId: string) {
 const V3_WELCOME_CODE = 'V3WELCOME10'
 const V3_WELCOME_PERCENT = 10
 const V3_WELCOME_START = Date.parse('2026-12-08T16:00:00Z')
-const V3_WELCOME_END = Date.parse('2026-12-09T16:00:00Z')
+const V3_WELCOME_END = Date.parse('2026-12-10T15:59:00Z')
 
 function isV3WelcomeActive(timestamp: number) {
   return timestamp >= V3_WELCOME_START && timestamp < V3_WELCOME_END
@@ -221,11 +227,12 @@ function trustedPayPalPackage(order: any, server: PlayCrowsServer) {
     throw new Error('The PayPal package amount or quantity is invalid.')
   }
   if (server === 'v3') {
-    const packageId = String(unit.reference_id ?? '')
+    const packageId = unit.reference_id === V3_STARTER_GEAR_REFERENCE ? 'v3-starter-50' : String(unit.reference_id ?? '')
     if (!Object.hasOwn(V3_GIFT_PACKAGES, packageId)) throw new Error('The PayPal V3 package could not be verified.')
     const item = V3_GIFT_PACKAGES[packageId]
     const discountPercent = getV3PaidDiscount(item.amount * quantity, amount, unit.invoice_id)
-    if (item.title !== description[1].trim() || discountPercent === null) {
+    const orderTitle = description[1].trim()
+    if ((item.title !== orderTitle && item.previousTitle !== orderTitle) || discountPercent === null) {
       throw new Error('The PayPal V3 package or price could not be verified.')
     }
     return { playerId: identity.playerId, packageId, quantity, amount, discountPercent }
@@ -244,9 +251,11 @@ function getPayPalBaseUrl() {
 }
 
 function getPayPalCredentials(server: PlayCrowsServer) {
-  const suffix = server.toUpperCase()
-  const clientId = Deno.env.get(`PAYPAL_CLIENT_ID_${suffix}`) || (server === 'v3' ? undefined : Deno.env.get('PAYPAL_CLIENT_ID'))
-  const clientSecret = Deno.env.get(`PAYPAL_CLIENT_SECRET_${suffix}`) || (server === 'v3' ? undefined : Deno.env.get('PAYPAL_CLIENT_SECRET'))
+  // V3 uses the same merchant credentials as V1. Order metadata still uses the shop server.
+  const merchant = server === 'v3' ? 'v1' : server
+  const suffix = merchant.toUpperCase()
+  const clientId = Deno.env.get(`PAYPAL_CLIENT_ID_${suffix}`) || Deno.env.get('PAYPAL_CLIENT_ID')
+  const clientSecret = Deno.env.get(`PAYPAL_CLIENT_SECRET_${suffix}`) || Deno.env.get('PAYPAL_CLIENT_SECRET')
 
   if (!clientId || !clientSecret) {
     throw new Error('PayPal server credentials are not configured.')
@@ -339,6 +348,10 @@ export default {
       const server = parseServer(body.server)
       if (server === 'v2') return mergedServerResponse()
       const selectedPackageId = String(body.selectedPackageId ?? '').trim()
+      const v3StarterGearSelection = server === 'v3' && selectedPackageId === 'v3-starter-50' && body.v3StarterGearSelection === true
+      const referenceId = server === 'v3'
+        ? (v3StarterGearSelection ? V3_STARTER_GEAR_REFERENCE : selectedPackageId)
+        : `PLAYCROWS_${server.toUpperCase()}_SUPPORT`
       const packageQuantity = Number(body.packageQuantity)
       const promoCode = String(body.promoCode ?? '').trim().toUpperCase()
       const playerId = String(body.playerId ?? '').trim()
@@ -399,7 +412,7 @@ export default {
           },
           purchase_units: [
             {
-              reference_id: server === 'v3' ? selectedPackageId : `PLAYCROWS_${server.toUpperCase()}_SUPPORT`,
+              reference_id: referenceId,
               custom_id: buildCustomId(server, playerId, username),
               description: `${packageDefinition.title} ×${packageQuantity} | PlayCrows ${server.toUpperCase()}`.slice(0, 127),
               invoice_id: `PC-${discountPercent ? 'V3-WELCOME' : server.toUpperCase()}-${orderTime}-${crypto.randomUUID().slice(0, 8)}`,

@@ -1,4 +1,5 @@
 import type { PlayCrowsServer } from '../server'
+import { V3_STARTER_PACKAGE_ID } from '../v3GiftPackages'
 
 interface CreatePayPalOrderOptions {
   server: PlayCrowsServer
@@ -47,7 +48,13 @@ async function paypalRequest(body: Record<string, unknown>) {
 }
 
 export async function createPayPalOrder(options: CreatePayPalOrderOptions): Promise<string> {
-  const payload = await paypalRequest({ action: 'create', ...options }) as { orderId?: string }
+  const payload = await paypalRequest({
+    action: 'create',
+    ...options,
+    ...(options.server === 'v3' && options.selectedPackageId === V3_STARTER_PACKAGE_ID
+      ? { v3StarterGearSelection: true }
+      : {}),
+  }) as { orderId?: string }
   if (!payload.orderId) throw new Error('PayPal did not return an order ID.')
   return payload.orderId
 }

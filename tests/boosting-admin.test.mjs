@@ -62,8 +62,27 @@ test('accessory materials scale only with $500 package quantity', () => {
 test('admin fulfillment resolves V3 reward quantities by the exact package ID', () => {
   const pack = order({ server: 'v3', selected_package_id: 'v3-diamond-summon-1000',
     selected_package_title: 'V3 Diamond & Summon III', selected_package_amount: 1000, package_quantity: 2 })
-  assert.match(helpers.getDefaultItemsDelivered(pack), /\$1,000 USD ×2/)
+  assert.match(helpers.getDefaultItemsDelivered(pack), /V3 Diamond & Summon III · \$1,000 USD ×2/)
   const rewards = helpers.getV3OrderRewards(pack)
   assert.equal(rewards.find(reward => reward.name === 'Diamond').quantity, 26_000_000)
   assert.equal(rewards.find(reward => reward.name === 'Gold Chest (Bound)').quantity, 80_000)
+})
+
+test('admin preserves the original Starter Boost rewards on earlier orders', () => {
+  const starter = order({ server: 'v3', selected_package_id: 'v3-starter-50', package_quantity: 1 })
+  const gearRewards = record => Array.from(helpers.getV3OrderRewards(record))
+    .filter(reward => reward.name.startsWith('Night Crows Gear '))
+    .map(({ name, quantity }) => [name, quantity])
+
+  const oldGear = [
+    ['Night Crows Gear I x11 Selection Chest (Bound)', 5],
+    ['Night Crows Gear II x11 Selection Chest (Bound)', 5],
+    ['Night Crows Gear III x11 Selection Chest (Bound)', 5],
+  ]
+  assert.deepEqual(gearRewards(starter), oldGear)
+  assert.deepEqual(gearRewards({ ...starter, v3_starter_gear_selection: false }), oldGear)
+  assert.deepEqual(gearRewards({ ...starter, v3_starter_gear_selection: true }), [
+    ['Night Crows Gear I/II/III/IV x11 Selection Chest (Bound)', 600],
+  ])
+  assert.equal(helpers.getV3OrderRewards(starter).find(reward => reward.name === 'Diamond').quantity, 500_000)
 })
