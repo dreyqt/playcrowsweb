@@ -14,7 +14,7 @@ const receipt = { name: 'mock.pdf', mimeType: 'application/pdf', buffer: Buffer.
 async function run() {
   const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '8473', '--strictPort'], {
     cwd: root, windowsHide: true, stdio: 'ignore', env: {
-      ...process.env, VITE_SUPABASE_URL: api, VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_mock_only', VITE_PAYPAL_CLIENT_ID: 'mock-v1-shared',
+      ...process.env, VITE_PLAYCROWS_SHOP_MAINTENANCE: 'off', VITE_SUPABASE_URL: api, VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_mock_only', VITE_PAYPAL_CLIENT_ID: 'mock-v1-shared',
       VITE_PAYPAL_CLIENT_ID_V1: '', VITE_PAYPAL_CLIENT_ID_V3: '',
     },
   })

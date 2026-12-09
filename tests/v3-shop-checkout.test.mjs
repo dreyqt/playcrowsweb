@@ -12,7 +12,7 @@ function load(path, names, overrides = {}) {
   const sandbox = {
     Date, Request, Response, File, FormData, btoa, crypto, TextEncoder,
     console: { error() {}, warn() {} },
-    Deno: { env: { get: () => undefined } },
+    Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : undefined } },
     withSupabase: (_options, handler) => handler,
     fetch: async () => assert.fail('Unexpected payment or notification request'),
     ...overrides,

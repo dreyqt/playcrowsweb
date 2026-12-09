@@ -8,13 +8,13 @@ const starter = 'v3-starter-50'
 const diamond500 = 'v3-diamond-summon-500'
 const diamond1000 = 'v3-diamond-summon-1000'
 
-function load(name, fetch, { env, createClient, now = () => Date.now() } = {}) {
+function load(name, fetch, { env, createClient, now = () => Date.now(), maintenance = false } = {}) {
   const source = readFileSync(new URL('../supabase/edgefunction/' + name + '/index.ts', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export default /gm, 'const app = ')
   const context = {
     Request, Response, File, FormData, Date: class extends Date { static now() { return now() } }, crypto, btoa, TextEncoder,
     console: { error() {}, warn() {} }, withSupabase: (_options, handler) => handler,
-    Deno: { env: { get: key => env ? env[key] : 'local' } }, fetch, createClient,
+    Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? (maintenance ? undefined : 'off') : env ? env[key] : 'local' } }, fetch, createClient,
   }
   vm.runInNewContext(stripTypeScriptTypes(source) + '\nglobalThis.app = app', context)
   return context.app
@@ -283,4 +283,37 @@ test('completed V3 payment may be submitted only against its captured server, pa
   providerOrder = order('ORDERA', diamond1000, 'COMPLETED')
   assert.equal((await submit(diamond1000, 1000, 1)).status, 201)
   assert.equal(submitted[1].selected_package_title, 'V3 Diamond & Summon IV')
+})
+
+test('maintenance stops new PayPal orders, charges and receipt submissions', async () => {
+  const noProviderCalls = () => assert.fail('A new payment must never reach PayPal')
+  const checkout = load('paypal-checkout', noProviderCalls, { maintenance: true })
+  const context = { supabaseAdmin: {} }
+  for (const server of ['v1', 'v2', 'v3']) {
+    const response = await checkout.fetch(request({ action: 'create', server }), context)
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).code, 'SHOP_MAINTENANCE')
+  }
+
+  let providerOrder = order('ORDERA')
+  const capture = load('paypal-checkout', async (url, options) => {
+    if (url.endsWith('/oauth2/token')) return Response.json({ access_token: 'local' })
+    assert.notEqual(options.method, 'POST', 'A new capture must never reach PayPal')
+    return Response.json(providerOrder)
+  }, { maintenance: true })
+  const completeOrder = () => capture.fetch(request({ action: 'capture', server: 'v3', orderId: 'ORDERA' }), context)
+  assert.equal((await completeOrder()).status, 503)
+  providerOrder = order('ORDERA', starter, 'COMPLETED')
+  const alreadyPaid = await completeOrder()
+  assert.equal(alreadyPaid.status, 200)
+  assert.equal((await alreadyPaid.json()).captureId, 'CAPTUREORDERA')
+
+  const submit = load('submit-donation', noProviderCalls, { maintenance: true })
+  for (const method of ['gcash', 'wise', 'bybit']) {
+    const form = new FormData()
+    form.set('paymentMethod', method)
+    const response = await submit.fetch(new Request('https://local.test/submit', { method: 'POST', body: form }), context)
+    assert.equal(response.status, 503)
+    assert.equal((await response.json()).code, 'SHOP_MAINTENANCE')
+  }
 })

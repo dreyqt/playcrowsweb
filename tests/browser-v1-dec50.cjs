@@ -63,7 +63,7 @@ async function expire(page){
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
 }
 async function main(){
- const preview=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','8462','--strictPort'],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,VITE_SUPABASE_URL:api,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',VITE_PAYPAL_CLIENT_ID:'mock-client',VITE_PAYPAL_CLIENT_ID_V1:'mock-client'}})
+ const preview=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','8462','--strictPort'],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,VITE_PLAYCROWS_SHOP_MAINTENANCE:'off',VITE_SUPABASE_URL:api,VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_mock_only',VITE_PAYPAL_CLIENT_ID:'mock-client',VITE_PAYPAL_CLIENT_ID_V1:'mock-client'}})
  try{
   const deadline=Date.now()+30000
   while(true){try{if((await fetch(base)).ok)break}catch{}assert.ok(Date.now()<deadline,'Local server started');await new Promise(r=>setTimeout(r,200))}

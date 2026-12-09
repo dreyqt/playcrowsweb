@@ -17,7 +17,7 @@ function loadSource(path, names, overrides = {}) {
   const sandbox = {
     Date, Request, Response, btoa, crypto,
     console: { error() {}, warn() {}, log() {} },
-    Deno: { env: { get: () => 'test-value' } },
+    Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : 'test-value' } },
     withSupabase: (_config, handler) => handler,
     ...overrides,
   }

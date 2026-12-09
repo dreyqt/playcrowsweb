@@ -298,6 +298,13 @@ function calculateAmount(server: PlayCrowsServer, packageDefinition: GiftPackage
   return roundMoney(originalAmount * (1 - EARLY_PROMO_DISCOUNT_PERCENT / 100))
 }
 
+function maintenanceResponse() {
+  return jsonResponse({
+    error: 'The PlayCrows webshop is under maintenance. New payments are closed.',
+    code: 'SHOP_MAINTENANCE',
+  }, 503)
+}
+
 export default {
   fetch: withSupabase(
     { auth: 'publishable' },
@@ -316,6 +323,10 @@ export default {
   }
 
   const action = String(body.action ?? '').trim().toLowerCase()
+  const underMaintenance = Deno.env.get('PLAYCROWS_SHOP_MAINTENANCE') !== 'off'
+  if (underMaintenance && ['create', 'check-boosting-eligibility', 'check-v3-package-eligibility'].includes(action)) {
+    return maintenanceResponse()
+  }
 
   try {
     if (action === 'check-boosting-eligibility') {
@@ -477,6 +488,8 @@ export default {
           amount: existingCapture.amount?.value ?? null, currency: existingCapture.amount?.currency_code ?? null,
           ...(server === 'v3' ? { discountPercent: trusted.discountPercent } : {}) })
       }
+      // Existing captures can be returned above. Maintenance stops any new charge.
+      if (underMaintenance) return maintenanceResponse()
       // Already charged V2 orders remain recoverable, but never start a new charge.
       if (server === 'v2') return mergedServerResponse()
       if (isRetiredMonthlyPackage(trusted.packageId)) return jsonResponse({ error: 'This monthly package is no longer available. Please create a current package order.', code: 'PACKAGE_RETIRED' }, 410)

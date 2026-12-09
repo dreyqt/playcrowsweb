@@ -40,7 +40,7 @@ function loadSource(path, names, overrides = {}) {
     V3_GIFT_PACKAGES: [],
     Date, Request, Response, btoa, crypto,
     console: { error() {}, warn() {}, log() {} },
-    Deno: { env: { get: () => 'local-test-value' } },
+    Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : 'local-test-value' } },
     withSupabase: (_config, handler) => handler,
     fetch: async () => assert.fail('Unexpected external request'),
     ...overrides,

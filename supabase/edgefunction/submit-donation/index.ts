@@ -746,6 +746,16 @@ export default {
         return errorResponse('Unable to read the submitted form.')
       }
 
+      const paymentMethod = getText(formData, 'paymentMethod').toLowerCase()
+      // Preserve provider verification for players who finished paying in an older tab.
+      if (Deno.env.get('PLAYCROWS_SHOP_MAINTENANCE') !== 'off' && paymentMethod !== 'paypal' && paymentMethod !== 'paddle') {
+        return Response.json({
+          success: false,
+          error: 'The PlayCrows webshop is under maintenance. If you already paid, contact PlayCrows support.',
+          code: 'SHOP_MAINTENANCE',
+        }, { status: 503 })
+      }
+
       const website = getText(formData, 'website')
       if (website) return errorResponse('Submission rejected.')
 
@@ -767,7 +777,6 @@ export default {
       const packageQuantityText = getText(formData, 'packageQuantity')
       const additionalNotes = getText(formData, 'additionalNotes')
       const eventBonusSelectionsText = getText(formData, 'eventBonusSelections')
-      const paymentMethod = getText(formData, 'paymentMethod').toLowerCase()
       const paypalOrderId = getText(formData, 'paypalOrderId')
       const paypalCaptureId = getText(formData, 'paypalCaptureId')
       const paypalPaymentStatus = getText(formData, 'paypalPaymentStatus').toUpperCase()

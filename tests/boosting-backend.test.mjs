@@ -11,7 +11,7 @@ function load(name, names = [], overrides = {}) {
   const sandbox = {
     Date: class extends Date { static now() { return Date.parse('2026-11-06T00:00:00Z') } }, Request, Response, File, FormData, btoa, crypto, TextEncoder,
     console: { error() {}, warn() {}, log() {} },
-    Deno: { env: { get: () => 'local-test-value' } },
+    Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : 'local-test-value' } },
     withSupabase: (_config, handler) => handler,
     fetch: async () => assert.fail('Unexpected external request'), ...overrides,
   }
@@ -101,7 +101,7 @@ function submissionClient(capture) {
 }
 async function submit(server, amount, quantity, currency = 'USD', overrides = {}) {
   const capture = {}
-  const { app } = load('submit-donation', ['app'], { Deno: { env: { get: () => undefined } } })
+  const { app } = load('submit-donation', ['app'], { Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : undefined } } })
   const entitlement = Math.floor(amount * quantity / 100)
   const values = { server, playerId: 'PLAYER', username: 'Character', currency, quotedCurrencyRate: ({USD:1,PHP:65,GBP:0.79}[currency]), amount: amount * quantity,
     amountMode: 'package', selectedPackageId: `boosting-${amount}`, selectedPackageTitle: 'BOOSTING PACKAGE',

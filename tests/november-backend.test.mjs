@@ -9,7 +9,7 @@ function load(name, names = ['app'], overrides = {}) {
   const source = readFileSync(new URL(`../supabase/edgefunction/${name}/index.ts`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export default /gm, 'const app = ')
   const sandbox = { Date, Request, Response, File, FormData, btoa, crypto, TextEncoder,
-    console: { error() {}, warn() {}, log() {} }, Deno: { env: { get: () => 'local-test' } },
+    console: { error() {}, warn() {}, log() {} }, Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : 'local-test' } },
     withSupabase: (_options, handler) => handler,
     fetch: async () => assert.fail('Unexpected external request'), ...overrides }
   vm.runInNewContext(stripTypeScriptTypes(source) + `\nglobalThis.result = { ${names.join(',')} }`, sandbox)
@@ -55,7 +55,7 @@ function client(capture = {}) {
 async function submit(amount, quantity, currency = 'USD', overrides = {}, providerOrder) {
   const capture = {}, calls = []
   const { app } = load('submit-donation', ['app'], {
-    Deno: { env: { get: key => key.startsWith('PAYPAL_') ? 'local-test' : undefined } },
+    Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : key.startsWith('PAYPAL_') ? 'local-test' : undefined } },
     ...(providerOrder ? { fetch: provider(providerOrder, calls) } : {}),
   })
   const entitlement = Math.floor(amount * quantity / 100)

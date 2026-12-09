@@ -174,7 +174,7 @@ async function main() {
       preview = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', new URL(baseUrl).port], {
         windowsHide: true,
         stdio: 'ignore',
-        env: { ...process.env, VITE_SUPABASE_URL: 'https://december-local.invalid', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_mock_only' },
+        env: { ...process.env, VITE_PLAYCROWS_SHOP_MAINTENANCE: 'off', VITE_SUPABASE_URL: 'https://december-local.invalid', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_mock_only' },
       })
       const deadline = Date.now() + 30000
       while (true) {

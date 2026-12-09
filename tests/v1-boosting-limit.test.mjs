@@ -9,7 +9,7 @@ function load(name, names = ['app'], overrides = {}) {
   const source = readFileSync(new URL(`../supabase/edgefunction/${name}/index.ts`, import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export default /gm, 'const app = ')
   const sandbox = { Date: class extends Date { static now() { return Date.parse('2026-11-06T00:00:00Z') } }, Request, Response, File, FormData, btoa, crypto, TextEncoder,
-    console: { error() {}, warn() {} }, Deno: { env: { get: () => 'local-test' } },
+    console: { error() {}, warn() {} }, Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : 'local-test' } },
     withSupabase: (_options, handler) => handler,
     fetch: async () => assert.fail('Unexpected external request'), ...overrides }
   vm.runInNewContext(stripTypeScriptTypes(source) + `\nglobalThis.result = {${names.join(',')}}`, sandbox)
@@ -177,7 +177,7 @@ async function manualSubmission({ eligible = true, quantity = 1, insertError = n
       single: async () => ({ error: insertError, data: insertError ? null : { id: 'ROW', reference_code: 'REF', status: 'pending' } }),
     }; return query },
   }
-  const { app } = load('submit-donation', ['app'], { Deno: { env: { get: () => undefined } } })
+  const { app } = load('submit-donation', ['app'], { Deno: { env: { get: key => key === 'PLAYCROWS_SHOP_MAINTENANCE' ? 'off' : undefined } } })
   const form = new FormData()
   for (const [key, value] of Object.entries({ server: 'v1', playerId: 'PLAYER', username: 'Character', currency: 'USD', amount: 50 * quantity,
     amountMode: 'package', selectedPackageId: 'boosting-50', selectedPackageTitle: 'BOOSTING PACKAGE', selectedPackageAmount: 50,
