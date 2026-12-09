@@ -1,6 +1,6 @@
 # PlayCrows V3 Gunner beta
 
-The V3 beta page is available at `/v3-beta`, with `/v3-beta-claim` as an alias. Links appear in the webshop and Event Center headers. The page advertises a **7-day test** with **no automatic closing date**. `2026-12-08` identifies the supplied client release, not a test start/end timestamp.
+The V3 beta claim campaign is retired. Old public links open the V3 Event Center at `/events?server=v3`. Staff can review historical claims at `/admin/v3-beta-claims`. The setup details below document the original campaign.
 
 ## Client and registration links
 

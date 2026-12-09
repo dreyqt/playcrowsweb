@@ -28,10 +28,11 @@ import CrowLogo from './assets/playcrows-icon.jpg'
 import { findGiftPackage } from './giftPackageData'
 import { I18nProvider, useI18n } from './i18n'
 import { LanguageSelector } from './components/LanguageSelector'
-import { PLAYCROWS_SERVERS, PUBLIC_SHOP_SERVERS, V3_SHOP_PATH, type PublicShopServer } from './server'
+import { ServerSelection } from './components/ServerSelection'
+import { getV3WelcomeDiscount, V3_WELCOME_CODE, V3_WELCOME_PERCENT } from './v3Welcome'
+import { PLAYCROWS_SERVERS, PUBLIC_SHOP_SERVERS, V1_SHOP_PATH, V3_SHOP_PATH, type PublicShopServer } from './server'
 import { getEventBonusEntitlement, isEventBonusSelectionValid, type EventBonusOption } from './eventBonus'
 import { useBonusI18n } from './bonusI18n'
-import { V3_BETA, V3_BETA_NAV_LABELS } from './beta/v3Beta'
 
 type InformationTab = 'packages' | 'support' | 'cumulative' | 'mounts'
 
@@ -51,10 +52,9 @@ const INITIAL: FormData = {
   paypalPaymentStatus: null,
 }
 
-function PublicApp() {
-  const { t, language } = useI18n()
+function PublicApp({ selectedServer }: { selectedServer: PublicShopServer }) {
+  const { t } = useI18n()
   const { t: bonusText } = useBonusI18n()
-  const selectedServer: PublicShopServer = new URLSearchParams(window.location.search).get('server') === 'v3' ? 'v3' : 'v1'
   const hasEventBonuses = selectedServer === 'v1'
   const { campaign: mountCampaign, error: mountCampaignError } = useMountPreorderCampaign(hasEventBonuses)
   const [step, setStep] = useState(1)
@@ -85,7 +85,7 @@ function PublicApp() {
     if (
       'amount' in partial ||
       'packageQuantity' in partial ||
-      partial.paymentMethod === 'paypal'
+      (partial.paymentMethod === 'paypal' && selectedServer !== 'v3')
     ) {
       setAppliedPromoCode(null)
     }
@@ -173,6 +173,14 @@ function PublicApp() {
   const applyPromoCode = (code: string): PromoApplyResult => {
     const normalizedCode = normalizePromoCode(code)
 
+    if (selectedServer === 'v3') {
+      if (normalizedCode !== V3_WELCOME_CODE) return { success: false, message: t('invalidRedeem') }
+      if (!getV3WelcomeDiscount(selectedServer)) return { success: false, message: t('v3WelcomeExpired') }
+      if (!selectedPackage) return { success: false, message: t('promoNotEligible') }
+      setAppliedPromoCode(V3_WELCOME_CODE)
+      return { success: true, message: t('v3WelcomeOffer') }
+    }
+
     if (!selectedServer || !isEarlyPromoActive(selectedServer)) {
       setAppliedPromoCode(null)
 
@@ -239,18 +247,18 @@ function PublicApp() {
       return
     }
 
-    if (
-      appliedPromoCode &&
-      selectedServer &&
-      !isEarlyPromoActive(selectedServer)
-    ) {
-      setSubmitError(
-        t('promoExpiredReview')
-      )
+    const capturedV3Payment = selectedServer === 'v3' && form.paymentMethod === 'paypal' &&
+      form.paypalPaymentStatus === 'COMPLETED'
+    const orderCode = capturedV3Payment
+      ? (form.paypalDiscountPercent === V3_WELCOME_PERCENT ? V3_WELCOME_CODE : null)
+      : appliedPromoCode
+    const discountActive = selectedServer === 'v3' ? getV3WelcomeDiscount(selectedServer) > 0 : isEarlyPromoActive(selectedServer)
+    if (orderCode && !discountActive && !capturedV3Payment) {
+      setSubmitError(t(selectedServer === 'v3' ? 'v3WelcomeExpired' : 'promoExpiredReview'))
       return
     }
 
-    if (appliedPromoCode && !isPromoPaymentEligible(form.paymentMethod)) {
+    if (orderCode && selectedServer === 'v1' && !isPromoPaymentEligible(form.paymentMethod)) {
       setSubmitError(t('promoPayPalExcluded'))
       return
     }
@@ -265,7 +273,7 @@ function PublicApp() {
         selectedPackageAmount: selectedPackage?.amount ?? null,
         selectedPackageId,
         selectedPackageTitle: selectedPackage?.title ?? null,
-        promoCode: appliedPromoCode,
+        promoCode: orderCode,
       })
 
       setSubmissionReference(result.donation.referenceCode)
@@ -325,14 +333,13 @@ function PublicApp() {
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <a href={V3_BETA.path} className="rounded-lg border border-[#a78bfa]/45 bg-[#a78bfa]/10 px-3 py-2 text-xs font-bold text-[#c4b5fd] no-underline hover:bg-[#a78bfa]/20">{V3_BETA_NAV_LABELS[language]}</a>
-            <a href="/research" className="rounded-lg border border-[#c9aa68]/35 bg-[#c9aa68]/5 px-3 py-2 text-xs font-bold text-[#c9aa68] no-underline hover:bg-[#c9aa68]/10">Research</a>
             <a
-              href="/events"
+              href={selectedServer === 'v3' ? '/events?server=v3' : '/events'}
               className="rounded-lg border border-[#c9aa68]/35 bg-[#c9aa68]/5 px-3 py-2 text-xs font-bold text-[#c9aa68] no-underline transition-colors hover:bg-[#c9aa68]/10"
             >
-              Events
+              {t('shopEvents')}
             </a>
+            <a href="/" className="rounded-lg border border-[#3b414b] px-3 py-2 text-xs font-bold text-[#d9d5cc] no-underline hover:border-[#c9aa68]">{t('chooseShopServer')}</a>
             <LanguageSelector />
           </div>
         </div>
@@ -352,7 +359,7 @@ function PublicApp() {
             {PUBLIC_SHOP_SERVERS.map(server => (
               <a
                 key={server}
-                href={server === 'v3' ? V3_SHOP_PATH : '/'}
+                href={server === 'v3' ? V3_SHOP_PATH : V1_SHOP_PATH}
                 aria-current={selectedServer === server ? 'page' : undefined}
                 className={`flex-1 rounded-xl border px-3 py-3 text-center text-sm font-bold no-underline ${selectedServer === server ? 'border-[#c9aa68] bg-[#c9aa68]/10 text-[#f1d487]' : 'border-[#3b414b] text-[#d9d5cc] hover:bg-[#181b21]'}`}
               >
@@ -615,9 +622,10 @@ function PublicApp() {
 
 
 export default function App() {
+  const server = new URLSearchParams(window.location.search).get('server')
   return (
     <I18nProvider>
-      <PublicApp />
+      {server === 'v1' || server === 'v3' ? <PublicApp selectedServer={server} /> : <ServerSelection />}
     </I18nProvider>
   )
 }

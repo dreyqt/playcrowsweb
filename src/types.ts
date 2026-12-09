@@ -14,5 +14,6 @@ export interface FormData {
   eventBonusSelections: Record<string, number>
   paypalOrderId: string | null
   paypalCaptureId: string | null
+  paypalDiscountPercent?: number
   paypalPaymentStatus: 'COMPLETED' | null
 }

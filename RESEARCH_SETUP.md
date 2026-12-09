@@ -1,6 +1,6 @@
 # Official Night Crows player research
 
-Player form: `/research`. Staff review: `/admin/research`.
+Public research submissions are closed. Staff can review the archive at `/admin/research`. The details below document the original intake setup.
 The feature uses the existing Supabase project and administrator accounts.
 
 ## Staff workflow

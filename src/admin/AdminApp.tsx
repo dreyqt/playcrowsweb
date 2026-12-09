@@ -1235,7 +1235,7 @@ const openReceipt = async () => {
             href="/admin/research"
             className="rounded-lg border border-[#c9aa68]/45 bg-[#c9aa68]/8 px-3 py-2 text-xs font-bold text-[#c9aa68] no-underline hover:bg-[#c9aa68]/12"
           >
-            Research Admin
+            Research Archive
           </a>
           <a
             href="/admin/events"
@@ -1253,7 +1253,7 @@ const openReceipt = async () => {
             href="/admin/v3-beta-claims"
             className="rounded-lg border border-[#a78bfa]/45 bg-[#a78bfa]/8 px-3 py-2 text-xs font-bold text-[#a78bfa] no-underline hover:bg-[#a78bfa]/12"
           >
-            V3 Beta Claims
+            V3 Beta Claim Archive
           </a>
 
           <button
@@ -1482,9 +1482,7 @@ const openReceipt = async () => {
                         label="Original Total"
                         value={formatMoney(
                           selected.currency,
-                          selected.selected_package_amount == null
-                            ? Number(selected.amount) / (1 - Number(selected.discount_percent) / 100)
-                            : Number(selected.selected_package_amount) * (selected.package_quantity ?? 1)
+                          Number(selected.amount) / (1 - Number(selected.discount_percent) / 100)
                         )}
                       />
                       <div className="border-b border-[#292d34] py-3">
@@ -1502,9 +1500,7 @@ const openReceipt = async () => {
                         label="Discount"
                         value={`-${formatMoney(
                           selected.currency,
-                          (selected.selected_package_amount == null
-                            ? Number(selected.amount) / (1 - Number(selected.discount_percent) / 100)
-                            : Number(selected.selected_package_amount) * (selected.package_quantity ?? 1)) - Number(selected.amount)
+                          Number(selected.amount) / (1 - Number(selected.discount_percent) / 100) - Number(selected.amount)
                         )}`}
                       />
                     </>

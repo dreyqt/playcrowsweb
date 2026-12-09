@@ -1,11 +1,10 @@
-import { V3_BETA, V3_BETA_NAV_LABELS } from '../beta/v3Beta'
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import CrowLogo from '../assets/playcrows-icon.jpg'
 import { LanguageSelector } from '../components/LanguageSelector'
 import { I18nProvider, useI18n, type LanguageCode } from '../i18n'
 import { supabase } from '../lib/supabase'
-import type { PlayCrowsServer } from '../server'
+import type { PlayCrowsServer, PublicShopServer } from '../server'
 import type { EventAnswerValue, EventFormField, EventSubmission, PlayCrowsEvent } from './types'
 
 type UiText = {
@@ -173,19 +172,99 @@ function localizeField(field: EventFormField, language: LanguageCode): EventForm
 
 const statusBadge = (status: PlayCrowsEvent['status']) => status === 'active' ? 'border-[#22c55e]/40 bg-[#22c55e]/10 text-[#22c55e]' : status === 'ended' ? 'border-[#77746e]/40 bg-[#77746e]/10 text-[#aaa49a]' : 'border-[#d3ad62]/40 bg-[#d3ad62]/10 text-[#d3ad62]'
 
-function PublicHeader({ server }: { server: PlayCrowsServer }) {
-  const { language } = useI18n(); const ui = UI[language]
-  const serverTone = server === 'v2' ? 'border-[#a78bfa]/45 bg-[#8b5cf6]/10 text-[#c4b5fd]' : 'border-[#c9aa68]/45 bg-[#c9aa68]/10 text-[#c9aa68]'
-  return <header className="sticky top-0 z-50 border-b border-[#171a20] bg-[#0a0b0d]"><div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4"><a href="/events" className="flex min-w-0 items-center gap-3 no-underline"><img src={CrowLogo} alt="PlayCrows logo" className="h-10 w-10 rounded-full object-cover" /><div><div className="text-base font-bold leading-tight text-[#eee9df]">PLAYCROWS</div><div className="text-[10px] uppercase tracking-[0.18em] text-[#77746e]">{ui.eventCenter}</div></div></a><nav className="flex flex-wrap items-center justify-end gap-2 text-xs font-bold"><span className={`rounded-lg border px-2.5 py-2 text-[10px] font-black uppercase tracking-wider ${serverTone}`}>PlayCrows {server.toUpperCase()}</span><a href={V3_BETA.path} className="rounded-lg border border-[#a78bfa]/45 bg-[#a78bfa]/10 px-3 py-2 text-[#c4b5fd] no-underline hover:bg-[#a78bfa]/20">{V3_BETA_NAV_LABELS[language]}</a><LanguageSelector /><a href="/" className="rounded-lg border border-[#292d34] px-3 py-2 text-[#aaa49a] no-underline hover:border-[#c9aa68] hover:text-[#c9aa68]">{ui.webShop}</a></nav></div></header>
+function PublicHeader({ server }: { server: PublicShopServer }) {
+  const { language } = useI18n()
+  const ui = UI[language]
+  const serverTone = server === 'v3'
+    ? 'border-[#a78bfa]/45 bg-[#8b5cf6]/10 text-[#c4b5fd]'
+    : 'border-[#c9aa68]/45 bg-[#c9aa68]/10 text-[#c9aa68]'
+  return (
+    <header className="sticky top-0 z-50 border-b border-[#171a20] bg-[#0a0b0d]">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4">
+        <a href={`/events?server=${server}`} className="flex min-w-0 items-center gap-3 no-underline">
+          <img src={CrowLogo} alt="PlayCrows logo" className="h-10 w-10 rounded-full object-cover" />
+          <div>
+            <div className="text-base font-bold leading-tight text-[#eee9df]">PLAYCROWS</div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#77746e]">{ui.eventCenter}</div>
+          </div>
+        </a>
+        <nav className="flex flex-wrap items-center justify-end gap-2 text-xs font-bold">
+          <span className={`rounded-lg border px-2.5 py-2 text-[10px] font-black uppercase tracking-wider ${serverTone}`}>PlayCrows {server.toUpperCase()}</span>
+          <LanguageSelector />
+          <a href={`/?server=${server}`} className="rounded-lg border border-[#292d34] px-3 py-2 text-[#aaa49a] no-underline hover:border-[#c9aa68] hover:text-[#c9aa68]">{ui.webShop}</a>
+        </nav>
+      </div>
+    </header>
+  )
 }
 function EmptyState({ message }: { message: string }) { return <div className="rounded-2xl border border-[#292d34] bg-[#111318] px-6 py-14 text-center text-sm text-[#77746e]">{message}</div> }
 
-function EventList({ server }: { server: PlayCrowsServer }) {
-  const { language } = useI18n(); const ui = UI[language]
-  const [events, setEvents] = useState<PlayCrowsEvent[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('')
-  useEffect(() => { setLoading(true); setError(''); void (async () => { const { data, error: loadError } = await supabase.from('events').select('*').eq('server',server).in('status', ['active','ended']).not('published_at','is',null).order('published_at',{ ascending:false }); if (loadError) setError(loadError.message); else setEvents((data ?? []) as PlayCrowsEvent[]); setLoading(false) })() }, [server])
-  const accent = server === 'v2' ? 'text-[#c4b5fd]' : 'text-[#c9aa68]'
-  return <div className="min-h-screen bg-[#0a0b0d] text-[#eee9df]"><PublicHeader server={server} /><main className="mx-auto max-w-5xl px-4 py-10"><section className={`mb-9 overflow-hidden rounded-2xl border bg-[#111318] p-6 sm:p-8 ${server==='v2'?'border-[#a78bfa]/25':'border-[#c9aa68]/25'}`}><div className={`text-[10px] font-bold uppercase tracking-[0.2em] ${accent}`}>PlayCrows {server.toUpperCase()} Community</div><h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">{ui.eventCenter}</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-[#8f8b84]">{ui.intro}</p></section>{loading && <EmptyState message={ui.loading} />}{error && <EmptyState message={`${ui.unableLoad}: ${error}`} />}{!loading && !error && events.length === 0 && <EmptyState message={ui.noEvents} />}<div className="grid gap-5 md:grid-cols-2">{events.map(raw => { const event = localizeEvent(raw, language); return <a key={event.id} href={`/events/${encodeURIComponent(event.slug)}?server=${server}`} className={`group rounded-2xl border bg-[#111318] p-6 text-inherit no-underline transition hover:-translate-y-0.5 ${server==='v2'?'border-[#292d34] hover:border-[#a78bfa]/50':'border-[#292d34] hover:border-[#c9aa68]/50'}`}><div className="flex items-start justify-between gap-4"><div><div className={`text-xs font-bold uppercase tracking-[0.15em] ${accent}`}>Event #{event.event_number}</div><h2 className={`mt-2 text-xl font-bold ${server==='v2'?'group-hover:text-[#c4b5fd]':'group-hover:text-[#e1c88d]'}`}>{event.title}</h2></div><span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${statusBadge(event.status)}`}>{event.status === 'active' ? ui.active : ui.ended}</span></div><p className="mt-4 min-h-12 text-sm leading-6 text-[#8f8b84]">{event.short_description || event.description || ''}</p><div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-[#292d34] pt-4 text-xs text-[#77746e]">{dateLabel(event.starts_at) && <span>{ui.starts}: {dateLabel(event.starts_at)}</span>}{dateLabel(event.ends_at) && <span>{ui.ends}: {dateLabel(event.ends_at)}</span>}</div></a> })}</div></main></div>
+function EventList({ server }: { server: PublicShopServer }) {
+  const { language } = useI18n()
+  const ui = UI[language]
+  const [events, setEvents] = useState<PlayCrowsEvent[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const isV3 = server === 'v3'
+  const accent = isV3 ? 'text-[#c4b5fd]' : 'text-[#c9aa68]'
+
+  useEffect(() => {
+    let current = true
+    setLoading(true)
+    setError('')
+    void (async () => {
+      const { data, error: loadError } = await supabase.from('events')
+        .select('*')
+        .eq('server', server)
+        .in('status', ['active', 'ended'])
+        .not('published_at', 'is', null)
+        .order('published_at', { ascending: false })
+      if (!current) return
+      if (loadError) setError(loadError.message)
+      else setEvents((data ?? []) as PlayCrowsEvent[])
+      setLoading(false)
+    })()
+    return () => { current = false }
+  }, [server])
+
+  return (
+    <div className="min-h-screen bg-[#0a0b0d] text-[#eee9df]">
+      <PublicHeader server={server} />
+      <main className="mx-auto max-w-5xl px-4 py-10">
+        <section className={`mb-9 rounded-2xl border bg-[#111318] p-6 sm:p-8 ${isV3 ? 'border-[#a78bfa]/25' : 'border-[#c9aa68]/25'}`}>
+          <div className={`text-[10px] font-bold uppercase tracking-[0.2em] ${accent}`}>PlayCrows {server.toUpperCase()}</div>
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">{ui.eventCenter}</h1>
+          {!isV3 && <p className="mt-3 max-w-2xl text-sm leading-6 text-[#8f8b84]">{ui.intro}</p>}
+        </section>
+        {loading && <EmptyState message={ui.loading} />}
+        {error && <EmptyState message={ui.unableLoad} />}
+        {!loading && !error && events.length === 0 && <EmptyState message={ui.noEvents} />}
+        {!loading && !error && events.length > 0 && (
+          <div className="grid gap-5 md:grid-cols-2">
+            {events.map(raw => {
+              const event = localizeEvent(raw, language)
+              return (
+                <a key={event.id} href={`/events/${encodeURIComponent(event.slug)}?server=${server}`} className={`group rounded-2xl border border-[#292d34] bg-[#111318] p-6 text-inherit no-underline transition hover:-translate-y-0.5 ${isV3 ? 'hover:border-[#a78bfa]/50' : 'hover:border-[#c9aa68]/50'}`}>
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <div className={`text-xs font-bold uppercase tracking-[0.15em] ${accent}`}>Event #{event.event_number}</div>
+                      <h2 className={`mt-2 text-xl font-bold ${isV3 ? 'group-hover:text-[#c4b5fd]' : 'group-hover:text-[#e1c88d]'}`}>{event.title}</h2>
+                    </div>
+                    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${statusBadge(event.status)}`}>{event.status === 'active' ? ui.active : ui.ended}</span>
+                  </div>
+                  <p className="mt-4 min-h-12 text-sm leading-6 text-[#8f8b84]">{event.short_description || event.description || ''}</p>
+                  <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-[#292d34] pt-4 text-xs text-[#77746e]">
+                    {dateLabel(event.starts_at) && <span>{ui.starts}: {dateLabel(event.starts_at)}</span>}
+                    {dateLabel(event.ends_at) && <span>{ui.ends}: {dateLabel(event.ends_at)}</span>}
+                  </div>
+                </a>
+              )
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  )
 }
 function LinkGroup({ field, value, onChange, inputClass, ui }: { field: EventFormField; value: string[]; onChange: (value: string[]) => void; inputClass: string; ui: UiText }) {
   const min = Math.max(1, field.minItems ?? (field.required ? 1 : 1)); const max = Math.max(min, Math.min(20, field.maxItems ?? 10)); const links = value.length ? value : Array(min).fill('')
@@ -278,9 +357,9 @@ function SubmissionForm({ event }: { event: PlayCrowsEvent }) {
   return <form onSubmit={submit} className="rounded-2xl border border-[#292d34] bg-[#111318] p-5 sm:p-6"><div className="mb-5"><div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#c9aa68]">{ui.submitClaim}</div><h3 className="mt-2 text-xl font-bold">Event #{event.event_number}</h3><p className="mt-2 text-[11px] leading-5 text-[#77746e]">{event.claim_frequency === 'weekly' ? ui.weeklyRule : ui.onceRule} {ui.duplicateHint}</p><p className="mt-2 rounded-lg border border-[#c9aa68]/20 bg-[#c9aa68]/5 px-3 py-2 text-[11px] leading-5 text-[#c9aa68]">⏱ {ui.cooldownHint}</p></div><div className="grid gap-4 sm:grid-cols-2"><label className="text-xs font-bold text-[#aaa49a]">{ui.discord} *<input value={discord} onChange={e=>setDiscord(e.target.value)} className={inputClass} placeholder="yourname" autoComplete="off" /></label><label className="text-xs font-bold text-[#aaa49a]">{ui.character}{event.require_character_name?' *':''}<input value={character} onChange={e=>setCharacter(e.target.value)} className={inputClass} /></label><label className="text-xs font-bold text-[#aaa49a] sm:col-span-2">{ui.playerId}{event.require_player_id?' *':''}<input value={playerId} onChange={e=>setPlayerId(e.target.value)} className={inputClass} /></label></div><div className="mt-4 grid gap-4">{fields.map(field => <label key={field.id} className="text-xs font-bold text-[#aaa49a]">{field.label}{field.required?' *':''}{field.type === 'links' ? <LinkGroup field={field} value={Array.isArray(answers[field.id]) ? answers[field.id] as string[] : []} onChange={v=>updateAnswer(field,v)} inputClass={inputClass} ui={ui} /> : field.type === 'textarea' ? <textarea rows={4} value={String(answers[field.id] ?? '')} onChange={e=>updateAnswer(field,e.target.value)} placeholder={defaultFieldPlaceholder(field, ui, language)} className={`${inputClass} resize-y`} /> : <input type={field.type === 'url' ? 'url' : 'text'} value={String(answers[field.id] ?? '')} onChange={e=>updateAnswer(field,e.target.value)} placeholder={defaultFieldPlaceholder(field, ui, language)} className={inputClass} />}{field.helpText && <span className="mt-1 block font-normal leading-5 text-[#77746e]">{field.helpText}</span>}</label>)}</div>{error && <div className="mt-4 rounded-lg border border-[#ef4444]/30 bg-[#ef4444]/8 px-3 py-2 text-xs text-[#ef4444]">{error}</div>}<button disabled={submitting} className="mt-5 w-full rounded-lg border border-[#c9aa68] bg-[#c9aa68] px-4 py-3 text-sm font-extrabold text-[#17120a] hover:bg-[#e1c88d] disabled:opacity-60">{submitting?ui.submitting:ui.submitEventClaim}</button></form>
 }
 
-function ClaimStatusLookup() {
+function ClaimStatusLookup({ eventId }: { eventId: string }) {
   const { language }=useI18n(); const ui=UI[language]; const [reference,setReference]=useState(''); const [loading,setLoading]=useState(false); const [result,setResult]=useState<{reference_code:string;event_number:string;event_title:string;discord_username:string;status:string;rejection_reason:string|null;reward_sent_at:string|null;updated_at:string}|null>(null); const [message,setMessage]=useState('')
-  const lookup=async()=>{ if(!reference.trim()) return setMessage(ui.enterReference); setLoading(true);setMessage('');setResult(null);const {data,error}=await supabase.rpc('get_event_claim_status',{p_reference_code:reference.trim()});setLoading(false);if(error)return setMessage(error.message);const row=Array.isArray(data)?data[0]:data;if(!row)return setMessage(ui.claimNotFound);setResult(row) }
+  const lookup=async()=>{ if(!reference.trim()) return setMessage(ui.enterReference); setLoading(true);setMessage('');setResult(null);const {data,error}=await supabase.rpc('get_event_claim_status', { p_reference_code: reference.trim(), p_event_id: eventId });setLoading(false);if(error)return setMessage(error.message);const row=Array.isArray(data)?data[0]:data;if(!row)return setMessage(ui.claimNotFound);setResult(row) }
   const statusClass=result?.status==='approved'?'text-[#22c55e]':result?.status==='rejected'?'text-[#ef4444]':'text-[#d3ad62]'
   return <div className="rounded-2xl border border-[#292d34] bg-[#111318] p-6"><h2 className="text-lg font-bold">🔎 {ui.checkStatus}</h2><p className="mt-2 text-sm text-[#77746e]">{ui.checkStatusDesc}</p><div className="mt-4 flex flex-col gap-2 sm:flex-row"><input value={reference} onChange={e=>setReference(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void lookup()}} placeholder="EV-XXXXXXXXXX" className="min-h-11 flex-1 rounded-lg border border-[#292d34] bg-[#0d0f12] px-3 font-mono text-sm outline-none focus:border-[#c9aa68]"/><button onClick={()=>void lookup()} disabled={loading} className="rounded-lg bg-[#c9aa68] px-5 py-3 text-xs font-bold text-[#17120a]">{loading?ui.checking:ui.checkStatus}</button></div>{message&&<div className="mt-4 text-xs text-[#aaa49a]">{message}</div>}{result&&<div className="mt-5 rounded-xl border border-[#292d34] bg-black/20 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="text-[10px] uppercase tracking-widest text-[#77746e]">Event #{result.event_number}</div><div className="mt-1 font-bold">{result.event_title}</div></div><div className={`text-sm font-extrabold uppercase ${statusClass}`}>{result.status==='approved'?`✅ ${ui.approvedSent}`:result.status==='rejected'?`❌ ${ui.rejected}`:`⏳ ${ui.pendingReview}`}</div></div><div className="mt-4 grid gap-2 text-xs text-[#aaa49a] sm:grid-cols-2"><div>Discord: <strong className="text-[#eee9df]">{result.discord_username}</strong></div><div>Reference: <strong className="font-mono text-[#c9aa68]">{result.reference_code}</strong></div></div>{result.rejection_reason&&<div className="mt-4 rounded-lg border border-[#ef4444]/25 bg-[#ef4444]/5 px-3 py-2 text-xs text-[#ef4444]">{ui.reason}: {result.rejection_reason}</div>}</div>}</div>
 }
@@ -357,20 +436,22 @@ function EventActionButtons({ links }: { links: NonNullable<PlayCrowsEvent['acti
   )
 }
 
-function EventDetail({slug,server}:{slug:string;server:PlayCrowsServer}) {
-  const {language}=useI18n();const ui=UI[language];const [rawEvent,setRawEvent]=useState<PlayCrowsEvent|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [tab,setTab]=useState<'details'|'results'|'status'>('details');useEffect(()=>{setLoading(true);setError('');void(async()=>{const{data,error:loadError}=await supabase.from('events').select('*').eq('server',server).eq('slug',slug).in('status',['active','ended']).not('published_at','is',null).maybeSingle();if(loadError)setError(loadError.message);else setRawEvent(data as PlayCrowsEvent|null);setLoading(false)})()},[slug,server]);const event=rawEvent?localizeEvent(rawEvent,language):null;const canSubmit=useMemo(()=>{if(!event||event.status!=='active')return false;const now=Date.now();if(event.starts_at&&new Date(event.starts_at).getTime()>now)return false;if(event.ends_at&&new Date(event.ends_at).getTime()<now)return false;return true},[event]);const accent=server==='v2'?'text-[#c4b5fd]':'text-[#c9aa68]';return <div className="min-h-screen bg-[#0a0b0d] text-[#eee9df]"><PublicHeader server={server}/><main className="mx-auto max-w-5xl px-4 py-8 sm:py-10"><a href={`/events?server=${server}`} className={`text-xs font-bold no-underline ${accent}`}>← {ui.allEvents}</a>{loading&&<div className="mt-6"><EmptyState message={ui.loading}/></div>}{error&&<div className="mt-6"><EmptyState message={`${ui.unableLoad}: ${error}`}/></div>}{!loading&&!event&&<div className="mt-6"><EmptyState message={ui.noEvents}/></div>}{event&&<><section className={`mt-5 rounded-2xl border bg-[#111318] p-6 sm:p-8 ${server==='v2'?'border-[#a78bfa]/25':'border-[#c9aa68]/25'}`}><div className="flex flex-wrap items-start justify-between gap-4"><div><div className={`text-xs font-bold uppercase tracking-[0.18em] ${accent}`}>PlayCrows {server.toUpperCase()} · Event #{event.event_number}</div><h1 className="mt-2 text-3xl font-extrabold">{event.title}</h1></div><span className={`rounded-full border px-3 py-1 text-[10px] font-bold uppercase ${statusBadge(event.status)}`}>{event.status==='active'?ui.active:ui.ended}</span></div>{event.description&&<p className="mt-5 max-w-3xl whitespace-pre-line text-sm leading-7 text-[#aaa49a]"><RichText text={event.description}/></p>}{(event.action_links??[]).length>0&&<EventActionButtons links={event.action_links??[]}/>}<div className="mt-5 flex flex-wrap gap-4 text-xs text-[#77746e]">{dateLabel(event.starts_at)&&<span>{ui.starts}: {dateLabel(event.starts_at)}</span>}{dateLabel(event.ends_at)&&<span>{ui.ends}: {dateLabel(event.ends_at)}</span>}</div></section><div className="mt-6 flex gap-2 rounded-xl border border-[#292d34] bg-[#0f1115] p-1"><button onClick={()=>setTab('details')} className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${tab==='details'?(server==='v2'?'bg-[#8b5cf6]/12 text-[#c4b5fd]':'bg-[#c9aa68]/12 text-[#c9aa68]'):'text-[#77746e]'}`}>{ui.mechanicsClaim}</button><button onClick={()=>setTab('results')} className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${tab==='results'?(server==='v2'?'bg-[#8b5cf6]/12 text-[#c4b5fd]':'bg-[#c9aa68]/12 text-[#c9aa68]'):'text-[#77746e]'}`}>{ui.results}</button><button onClick={()=>setTab('status')} className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${tab==='status'?(server==='v2'?'bg-[#8b5cf6]/12 text-[#c4b5fd]':'bg-[#c9aa68]/12 text-[#c9aa68]'):'text-[#77746e]'}`}>{ui.checkClaim}</button></div>{tab==='details'?<div className="mt-6 grid gap-6 lg:grid-cols-[1fr_0.92fr]"><div className="space-y-6"><section className="rounded-2xl border border-[#292d34] bg-[#111318] p-6"><h2 className="text-lg font-bold">📌 {ui.mechanics}</h2><ol className="mt-4 space-y-3 text-sm leading-6 text-[#aaa49a]">{(event.mechanics??[]).map((item,i)=><li key={i} className="flex gap-3"><span className={`font-bold ${accent}`}>{i+1}.</span><span><RichText text={item}/></span></li>)}</ol></section><section className="rounded-2xl border border-[#292d34] bg-[#111318] p-6"><h2 className="text-lg font-bold">🎁 {ui.rewards}</h2><div className="mt-4 space-y-2 text-sm text-[#aaa49a]">{(event.rewards??[]).map((item,i)=><div key={i}>◆ <RichText text={item}/></div>)}</div></section></div><div>{canSubmit?<SubmissionForm event={event}/>:<div className="rounded-2xl border border-[#292d34] bg-[#111318] p-6 text-center"><div className="text-2xl">🔒</div><h3 className="mt-3 font-bold">{ui.submissionsClosed}</h3><p className="mt-2 text-sm text-[#77746e]">{ui.closedDesc}</p></div>}</div></div>:tab==='results'?<div className="mt-6"><Results eventId={event.id}/></div>:<div className="mt-6"><ClaimStatusLookup/></div>}</>}</main></div>
+function EventDetail({slug,server}:{slug:string;server:PublicShopServer}) {
+  const {language}=useI18n();const ui=UI[language];const [rawEvent,setRawEvent]=useState<PlayCrowsEvent|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [tab,setTab]=useState<'details'|'results'|'status'>('details');useEffect(()=>{setLoading(true);setError('');void(async()=>{const{data,error:loadError}=await supabase.from('events').select('*').eq('server',server).eq('slug',slug).in('status',['active','ended']).not('published_at','is',null).maybeSingle();if(loadError)setError(loadError.message);else setRawEvent(data as PlayCrowsEvent|null);setLoading(false)})()},[slug,server]);const event=rawEvent?localizeEvent(rawEvent,language):null;const canSubmit=useMemo(()=>{if(!event||event.status!=='active')return false;const now=Date.now();if(event.starts_at&&new Date(event.starts_at).getTime()>now)return false;if(event.ends_at&&new Date(event.ends_at).getTime()<now)return false;return true},[event]);const accent=server==='v3'?'text-[#c4b5fd]':'text-[#c9aa68]';return <div className="min-h-screen bg-[#0a0b0d] text-[#eee9df]"><PublicHeader server={server}/><main className="mx-auto max-w-5xl px-4 py-8 sm:py-10"><a href={`/events?server=${server}`} className={`text-xs font-bold no-underline ${accent}`}>← {ui.allEvents}</a>{loading&&<div className="mt-6"><EmptyState message={ui.loading}/></div>}{error&&<div className="mt-6"><EmptyState message={`${ui.unableLoad}: ${error}`}/></div>}{!loading&&!event&&<div className="mt-6"><EmptyState message={ui.noEvents}/></div>}{event&&<><section className={`mt-5 rounded-2xl border bg-[#111318] p-6 sm:p-8 ${server==='v3'?'border-[#a78bfa]/25':'border-[#c9aa68]/25'}`}><div className="flex flex-wrap items-start justify-between gap-4"><div><div className={`text-xs font-bold uppercase tracking-[0.18em] ${accent}`}>PlayCrows {server.toUpperCase()} · Event #{event.event_number}</div><h1 className="mt-2 text-3xl font-extrabold">{event.title}</h1></div><span className={`rounded-full border px-3 py-1 text-[10px] font-bold uppercase ${statusBadge(event.status)}`}>{event.status==='active'?ui.active:ui.ended}</span></div>{event.description&&<p className="mt-5 max-w-3xl whitespace-pre-line text-sm leading-7 text-[#aaa49a]"><RichText text={event.description}/></p>}{(event.action_links??[]).length>0&&<EventActionButtons links={event.action_links??[]}/>}<div className="mt-5 flex flex-wrap gap-4 text-xs text-[#77746e]">{dateLabel(event.starts_at)&&<span>{ui.starts}: {dateLabel(event.starts_at)}</span>}{dateLabel(event.ends_at)&&<span>{ui.ends}: {dateLabel(event.ends_at)}</span>}</div></section><div className="mt-6 flex gap-2 rounded-xl border border-[#292d34] bg-[#0f1115] p-1"><button onClick={()=>setTab('details')} className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${tab==='details'?(server==='v3'?'bg-[#8b5cf6]/12 text-[#c4b5fd]':'bg-[#c9aa68]/12 text-[#c9aa68]'):'text-[#77746e]'}`}>{ui.mechanicsClaim}</button><button onClick={()=>setTab('results')} className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${tab==='results'?(server==='v3'?'bg-[#8b5cf6]/12 text-[#c4b5fd]':'bg-[#c9aa68]/12 text-[#c9aa68]'):'text-[#77746e]'}`}>{ui.results}</button><button onClick={()=>setTab('status')} className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${tab==='status'?(server==='v3'?'bg-[#8b5cf6]/12 text-[#c4b5fd]':'bg-[#c9aa68]/12 text-[#c9aa68]'):'text-[#77746e]'}`}>{ui.checkClaim}</button></div>{tab==='details'?<div className="mt-6 grid gap-6 lg:grid-cols-[1fr_0.92fr]"><div className="space-y-6"><section className="rounded-2xl border border-[#292d34] bg-[#111318] p-6"><h2 className="text-lg font-bold">📌 {ui.mechanics}</h2><ol className="mt-4 space-y-3 text-sm leading-6 text-[#aaa49a]">{(event.mechanics??[]).map((item,i)=><li key={i} className="flex gap-3"><span className={`font-bold ${accent}`}>{i+1}.</span><span><RichText text={item}/></span></li>)}</ol></section><section className="rounded-2xl border border-[#292d34] bg-[#111318] p-6"><h2 className="text-lg font-bold">🎁 {ui.rewards}</h2><div className="mt-4 space-y-2 text-sm text-[#aaa49a]">{(event.rewards??[]).map((item,i)=><div key={i}>◆ <RichText text={item}/></div>)}</div></section></div><div>{canSubmit?<SubmissionForm event={event}/>:<div className="rounded-2xl border border-[#292d34] bg-[#111318] p-6 text-center"><div className="text-2xl">🔒</div><h3 className="mt-3 font-bold">{ui.submissionsClosed}</h3><p className="mt-2 text-sm text-[#77746e]">{ui.closedDesc}</p></div>}</div></div>:tab==='results'?<div className="mt-6"><Results eventId={event.id}/></div>:<div className="mt-6"><ClaimStatusLookup eventId={event.id}/></div>}</>}</main></div>
 }
 function EventCenterInner() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/events'
   const match = path.match(/^\/events\/([^/]+)$/)
   const params = new URLSearchParams(window.location.search)
-  const retiredV2Link = params.get('server')?.toLowerCase() === 'v2' || path.startsWith('/v2-beta-claim')
+  const serverParam = params.get('server')?.toLowerCase()
+  const retiredV2Link = serverParam === 'v2' || path.startsWith('/v2-beta-claim')
+  const server: PublicShopServer = !retiredV2Link && serverParam === 'v3' ? 'v3' : 'v1'
   useEffect(() => {
     if (retiredV2Link) window.history.replaceState(null, '', '/events')
   }, [retiredV2Link])
   // Old V2 event URLs lead to the merged event list, never a same-slug V1 claim.
   return match && !retiredV2Link
-    ? <EventDetail slug={decodeURIComponent(match[1])} server="v1" />
-    : <EventList server="v1" />
+    ? <EventDetail slug={decodeURIComponent(match[1])} server={server} />
+    : <EventList server={server} />
 }
 export function EventCenter(){return <I18nProvider><EventCenterInner/></I18nProvider>}

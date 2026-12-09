@@ -96,82 +96,21 @@ test('cross-origin requests are denied even if they supply a token', async () =>
   assert.equal(response.status, 403)
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), null)
 })
-test('unknown invitation cannot create a rate-limit row or upload evidence', async () => {
+test('retired research form rejects new and retried uploads without accessing private data', async () => {
   const calls = []
-  mockNetwork(url => { calls.push(url.pathname); if (url.pathname === '/rest/v1/research_invites') return json([]); throw new Error('Unknown invitation caused a write') })
-  const form = new FormData(); form.set('action', 'submit'); form.set('inviteCode', randomCode()); form.set('requestId', crypto.randomUUID()); form.set('payload', JSON.stringify(payload())); form.set('proof', new File([png], 'proof.png', { type: 'image/png' }))
+  mockNetwork(url => { calls.push(url.pathname); throw new Error('Retired form reached backend storage') })
+  const form = new FormData()
+  form.set('action', 'submit')
+  form.set('inviteCode', randomCode())
+  form.set('requestId', crypto.randomUUID())
+  form.set('payload', JSON.stringify(payload()))
+  form.set('proof', new File([png], 'proof.png', { type: 'image/png' }))
   const response = await handler(new Request('https://test.invalid', { method: 'POST', body: form }))
-  assert.equal(response.status, 403)
-  assert.deepEqual(calls, ['/rest/v1/research_invites'])
-})
-test('successful public submission uses atomic RPC and never accepts client-approved status', async () => {
-  const id = crypto.randomUUID(), inviteId = crypto.randomUUID(), calls = []
-  mockNetwork((url, options) => {
-    calls.push(url.pathname)
-    if (url.pathname === '/rest/v1/research_invites') return json([{ id: inviteId, expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null }])
-    if (url.pathname === '/rest/v1/rpc/research_take_rate_limit') return json(true)
-    if (url.pathname === '/rest/v1/research_submissions') return json([])
-    if (url.pathname.startsWith('/storage/v1/object/research-evidence/')) return json({ Key: 'stored' })
-    if (url.pathname === '/rest/v1/rpc/research_commit_submission') {
-      const body = JSON.parse(options.body)
-      assert.equal(body.p_payload.status, undefined)
-      assert.equal(body.p_request_id, id)
-      assert.equal(body.p_proof_sha256.length, 64)
-      return json({ id, reference: 'NCR-TEST', status: 'pending', created_at: '2026-01-01', proof_path: body.p_proof_path, replayed: false })
-    }
-    throw new Error(`Unexpected request: ${url.pathname}`)
-  })
-  const p = payload(); p.status = 'approved'
-  const form = new FormData(); form.set('action', 'submit'); form.set('inviteCode', randomCode()); form.set('requestId', id); form.set('payload', JSON.stringify(p)); form.set('proof', new File([png], 'proof.png', { type: 'image/png' }))
-  const response = await handler(new Request('https://test.invalid', { method: 'POST', body: form }))
-  assert.equal(response.status, 200)
-  assert.equal((await response.json()).submission.status, 'pending')
-  assert.equal(calls.filter(path => path.includes('research_commit_submission')).length, 1)
+  assert.equal(response.status, 410)
+  assert.equal((await response.json()).error, 'Research submissions are closed.')
+  assert.deepEqual(calls, [])
 })
 
-function submissionRequest(id, code, p = payload()) {
-  const form = new FormData()
-  form.set('action', 'submit'); form.set('inviteCode', code); form.set('requestId', id); form.set('payload', JSON.stringify(p))
-  form.set('proof', new File([png], 'proof.png', { type: 'image/png' }))
-  return new Request('https://test.invalid', { method: 'POST', body: form })
-}
-test('identical retry with consumed invitation returns receipt without uploading again', async () => {
-  const id = crypto.randomUUID(), inviteId = crypto.randomUUID(), p = payload()
-  const hash = await sha256(`${JSON.stringify(validatePayload(p, schema))}\n${await sha256(png)}`)
-  mockNetwork(url => {
-    if (url.pathname === '/rest/v1/research_invites') return json([{ id: inviteId, expires_at: '2099-01-01T00:00:00Z', used_at: '2026-01-01', revoked_at: null }])
-    if (url.pathname === '/rest/v1/rpc/research_take_rate_limit') return json(true)
-    if (url.pathname === '/rest/v1/research_submissions') return json([{ id, reference: 'NCR-RETRY', status: 'pending', created_at: '2026-01-01', invite_id: inviteId, payload_sha256: hash, proof_path: `${id}/original.png` }])
-    throw new Error('Retry caused an unexpected upload or write')
-  })
-  const response = await handler(submissionRequest(id, randomCode(), p))
-  assert.equal(response.status, 200)
-  assert.equal((await response.json()).replayed, true)
-  p.entries[0].notes = 'Changed contents after original save'
-  assert.equal((await handler(submissionRequest(id, randomCode(), p))).status, 409)
-})
-test('commit response loss reconciles saved evidence rather than deleting it', async () => {
-  const id = crypto.randomUUID(), inviteId = crypto.randomUUID(), p = payload()
-  const hash = await sha256(`${JSON.stringify(validatePayload(p, schema))}\n${await sha256(png)}`)
-  let lookups = 0, proofPath
-  mockNetwork((url, options) => {
-    if (url.pathname === '/rest/v1/research_invites') return json([{ id: inviteId, expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null }])
-    if (url.pathname === '/rest/v1/rpc/research_take_rate_limit') return json(true)
-    if (url.pathname === '/rest/v1/research_submissions') {
-      lookups++
-      return json(lookups === 1 ? [] : [{ id, reference: 'NCR-RECONCILED', status: 'pending', created_at: '2026-01-01', invite_id: inviteId, payload_sha256: hash, proof_path: proofPath }])
-    }
-    if (url.pathname.startsWith('/storage/v1/object/research-evidence/')) return json({ Key: 'stored' })
-    if (url.pathname === '/rest/v1/rpc/research_commit_submission') {
-      proofPath = JSON.parse(options.body).p_proof_path
-      throw new Error('Simulated response lost after database commit')
-    }
-    throw new Error(`Committed evidence must not be deleted: ${url.pathname}`)
-  })
-  const response = await handler(submissionRequest(id, randomCode(), p))
-  assert.equal(response.status, 200)
-  assert.equal((await response.json()).submission.reference, 'NCR-RECONCILED')
-})
 test('admin approval requires explicit evidence confirmation and review notes', async () => {
   const actor = crypto.randomUUID()
   mockNetwork(url => {
@@ -183,21 +122,6 @@ test('admin approval requires explicit evidence confirmation and review notes', 
   const review = { action: 'review', id: crypto.randomUUID(), status: 'approved', expectedStatus: 'pending', expectedReviewedAt: null, notes: 'Checked source citations and proof.' }
   assert.equal((await handler(action(review, 'Bearer administrator.jwt'))).status, 400)
   assert.equal((await handler(action({ ...review, evidenceChecked: true, notes: 'yes' }, 'Bearer administrator.jwt'))).status, 400)
-})
-test('in-flight commit timeout with no visible row never deletes potentially committed proof', async () => {
-  const id = crypto.randomUUID(), inviteId = crypto.randomUUID()
-  let deletionAttempted = false
-  mockNetwork(url => {
-    if (url.pathname === '/rest/v1/research_invites') return json([{ id: inviteId, expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null }])
-    if (url.pathname === '/rest/v1/rpc/research_take_rate_limit') return json(true)
-    if (url.pathname === '/rest/v1/research_submissions') return json([])
-    if (url.pathname.startsWith('/storage/v1/object/research-evidence/')) return json({ Key: 'stored' })
-    if (url.pathname === '/rest/v1/rpc/research_commit_submission') throw new Error('Transaction still in flight when network times out')
-    if (url.pathname === '/storage/v1/object/research-evidence') { deletionAttempted = true; return json({}) }
-    throw new Error(`Unexpected request ${url.pathname}`)
-  })
-  assert.equal((await handler(submissionRequest(id, randomCode()))).status, 503)
-  assert.equal(deletionAttempted, false)
 })
 test('admin review forwards exact prior review timestamp and rejects an omitted version', async () => {
   const actor = crypto.randomUUID(), timestamp = '2026-11-17T10:12:13.123456+00:00'

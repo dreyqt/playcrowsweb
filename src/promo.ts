@@ -134,18 +134,11 @@ export function getPackageAmountInCurrency(
 export function getDiscountedPackageAmount(
   packageAmountUsd: number,
   currency: Currency,
-  quantity = 1
+  quantity = 1,
+  discountPercent = EARLY_PROMO_DISCOUNT_PERCENT
 ) {
-  const originalAmount = getPackageAmountInCurrency(
-    packageAmountUsd,
-    currency,
-    quantity
-  )
-
-  return roundMoney(
-    originalAmount *
-      (1 - EARLY_PROMO_DISCOUNT_PERCENT / 100)
-  )
+  const rate = CURRENCY_META[currency]?.rateFromUSD ?? 1
+  return roundMoney(packageAmountUsd * quantity * rate * (100 - discountPercent) / 100)
 }
 
 export function formatCurrencyAmount(

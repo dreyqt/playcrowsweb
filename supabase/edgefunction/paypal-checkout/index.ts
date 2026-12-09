@@ -149,6 +149,27 @@ function isRetiredMonthlyPackage(packageId: string) {
   return /^(?:september|october|november)-supply-/.test(packageId)
 }
 
+
+// December 9, 2026 in GMT+8. Keep the exact cutoff in sync with the storefront.
+const V3_WELCOME_CODE = 'V3WELCOME10'
+const V3_WELCOME_PERCENT = 10
+const V3_WELCOME_START = Date.parse('2026-12-08T16:00:00Z')
+const V3_WELCOME_END = Date.parse('2026-12-09T16:00:00Z')
+
+function isV3WelcomeActive(timestamp: number) {
+  return timestamp >= V3_WELCOME_START && timestamp < V3_WELCOME_END
+}
+
+function getV3PaidDiscount(originalAmount: number, paidAmount: number, invoiceId: unknown): number | null {
+  if (Math.abs(paidAmount - originalAmount) < 0.001) return 0
+  const invoice = /^PC-V3-WELCOME-(\d{13})-[a-f0-9]{8}$/.exec(String(invoiceId ?? ''))
+  const discountedAmount = Math.round(originalAmount * (100 - V3_WELCOME_PERCENT)) / 100
+  if (invoice && isV3WelcomeActive(Number(invoice[1])) && Math.abs(paidAmount - discountedAmount) < 0.001) {
+    return V3_WELCOME_PERCENT
+  }
+  return null
+}
+
 const EARLY_PROMO_CODE = 'WEEKEND10'
 const EARLY_PROMO_DISCOUNT_PERCENT = 10
 // Exclusive cutoff: September 28, 2026 at 00:00 Singapore / GMT+8.
@@ -157,6 +178,13 @@ const EARLY_PROMO_END_TIMESTAMP = Date.parse('2026-09-27T16:00:00.000Z')
 
 function jsonResponse(body: unknown, status = 200) {
   return Response.json(body, { status, headers: CORS_HEADERS })
+}
+
+function welcomePriceChangedResponse() {
+  return jsonResponse({
+    error: 'V3WELCOME10 has expired. Remove the code and create a new PayPal order at the regular price.',
+    code: 'V3_WELCOME_PRICE_CHANGED',
+  }, 409)
 }
 
 function mergedServerResponse() {
@@ -196,16 +224,17 @@ function trustedPayPalPackage(order: any, server: PlayCrowsServer) {
     const packageId = String(unit.reference_id ?? '')
     if (!Object.hasOwn(V3_GIFT_PACKAGES, packageId)) throw new Error('The PayPal V3 package could not be verified.')
     const item = V3_GIFT_PACKAGES[packageId]
-    if (item.title !== description[1].trim() || Math.abs(item.amount * quantity - amount) >= 0.001) {
+    const discountPercent = getV3PaidDiscount(item.amount * quantity, amount, unit.invoice_id)
+    if (item.title !== description[1].trim() || discountPercent === null) {
       throw new Error('The PayPal V3 package or price could not be verified.')
     }
-    return { playerId: identity.playerId, packageId, quantity }
+    return { playerId: identity.playerId, packageId, quantity, amount, discountPercent }
   }
   const candidates = Object.entries(GIFT_PACKAGES_BY_SERVER[server]).filter(([, item]) =>
     item.title === description[1].trim() && (Math.abs(item.amount * quantity - amount) < 0.001 ||
       Math.abs(roundMoney(item.amount * quantity * (1 - EARLY_PROMO_DISCOUNT_PERCENT / 100)) - amount) < 0.001))
   if (candidates.length !== 1) throw new Error('The PayPal order package could not be verified.')
-  return { playerId: identity.playerId, packageId: candidates[0][0], quantity }
+  return { playerId: identity.playerId, packageId: candidates[0][0], quantity, amount, discountPercent: 0 }
 }
 
 function getPayPalBaseUrl() {
@@ -342,8 +371,15 @@ export default {
         }
       }
 
-      const amount = calculateAmount(server, packageDefinition, packageQuantity, promoCode)
+      const welcomeApplied = promoCode === V3_WELCOME_CODE
+      if (welcomeApplied && server !== 'v3') return jsonResponse({ error: 'V3WELCOME10 is available for PlayCrows V3 only.' }, 400)
+      if (welcomeApplied && !isV3WelcomeActive(Date.now())) return welcomePriceChangedResponse()
+      const fullAmount = calculateAmount(server, packageDefinition, packageQuantity, welcomeApplied ? '' : promoCode)
       const accessToken = await getPayPalAccessToken(server)
+      const orderTime = Date.now()
+      if (welcomeApplied && !isV3WelcomeActive(orderTime)) return welcomePriceChangedResponse()
+      const discountPercent = welcomeApplied ? V3_WELCOME_PERCENT : 0
+      const amount = roundMoney(fullAmount * (100 - discountPercent) / 100)
       const requestId = `pc-create-${crypto.randomUUID()}`
 
       const response = await fetch(`${getPayPalBaseUrl()}/v2/checkout/orders`, {
@@ -366,7 +402,7 @@ export default {
               reference_id: server === 'v3' ? selectedPackageId : `PLAYCROWS_${server.toUpperCase()}_SUPPORT`,
               custom_id: buildCustomId(server, playerId, username),
               description: `${packageDefinition.title} ×${packageQuantity} | PlayCrows ${server.toUpperCase()}`.slice(0, 127),
-              invoice_id: `PC-${server.toUpperCase()}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
+              invoice_id: `PC-${discountPercent ? 'V3-WELCOME' : server.toUpperCase()}-${orderTime}-${crypto.randomUUID().slice(0, 8)}`,
               amount: {
                 currency_code: 'USD',
                 value: amount.toFixed(2),
@@ -387,6 +423,7 @@ export default {
         status: String(payload.status ?? 'CREATED'),
         amount: amount.toFixed(2),
         currency: 'USD',
+        ...(server === 'v3' ? { discountPercent } : {}),
       })
     }
 
@@ -399,7 +436,7 @@ export default {
 
       // Do not capture a discounted checkout after the advertised deadline.
       // This check happens before PayPal is asked to charge the buyer.
-      if (promoCode) {
+      if (promoCode && !(server === 'v3' && promoCode === V3_WELCOME_CODE)) {
         if (server === 'v3' || promoCode !== EARLY_PROMO_CODE) {
           return jsonResponse({ error: 'Invalid redeem code.' }, 400)
         }
@@ -419,8 +456,13 @@ export default {
       const trusted = trustedPayPalPackage(order, server)
       const existingCapture = order.purchase_units[0]?.payments?.captures?.find((item: any) => item?.status === 'COMPLETED')
       if (order.status === 'COMPLETED' && existingCapture?.id) {
+        if (server === 'v3' &&
+            (existingCapture.amount?.currency_code !== 'USD' || Number(existingCapture.amount?.value) !== trusted.amount)) {
+          return jsonResponse({ error: 'The captured PayPal amount could not be confirmed. Contact support before paying again.' }, 409)
+        }
         return jsonResponse({ orderId, captureId: String(existingCapture.id), status: 'COMPLETED',
-          amount: existingCapture.amount?.value ?? null, currency: existingCapture.amount?.currency_code ?? null })
+          amount: existingCapture.amount?.value ?? null, currency: existingCapture.amount?.currency_code ?? null,
+          ...(server === 'v3' ? { discountPercent: trusted.discountPercent } : {}) })
       }
       // Already charged V2 orders remain recoverable, but never start a new charge.
       if (server === 'v2') return mergedServerResponse()
@@ -435,6 +477,12 @@ export default {
       }
       if (server === 'v3' && order.status !== 'APPROVED') {
         return jsonResponse({ error: 'Approve the PayPal order before completing payment.' }, 409)
+      }
+      if (server === 'v3' && promoCode === V3_WELCOME_CODE && trusted.discountPercent === 0) {
+        return jsonResponse({ error: 'Create a new PayPal order with V3WELCOME10 before completing payment.' }, 409)
+      }
+      if (server === 'v3' && trusted.discountPercent > 0 && !isV3WelcomeActive(Date.now())) {
+        return welcomePriceChangedResponse()
       }
       if (isV3LimitedPackage(server, trusted.packageId)) {
         if (trusted.quantity !== 1) return v3LimitResponse('This PlayCrows V3 package is limited to quantity 1 and one purchase per account.')
@@ -469,12 +517,16 @@ export default {
         return jsonResponse({ error: 'PayPal payment is not completed.' }, 409)
       }
 
+      if (server === 'v3' && (capture.amount?.currency_code !== 'USD' || Number(capture.amount?.value) !== trusted.amount)) {
+        return jsonResponse({ error: 'The captured PayPal amount could not be confirmed. Contact support before paying again.' }, 409)
+      }
       return jsonResponse({
         orderId,
         captureId: String(capture.id),
         status: 'COMPLETED',
         amount: capture.amount?.value ?? null,
         currency: capture.amount?.currency_code ?? null,
+        ...(server === 'v3' ? { discountPercent: trusted.discountPercent } : {}),
       })
     }
 

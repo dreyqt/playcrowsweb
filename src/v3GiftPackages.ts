@@ -215,11 +215,12 @@ export const V3_GIFT_PACKAGES: GiftPackage[] = [
     title: "Additional Progression Support",
     amount: 200,
     rewards: [
-      { name: "Brilliant Accessory Refinement Stone Chest (Bound)", quantity: 3_000 },
+      { name: "Brilliant Accessory Refinement Stone Chest (Bound)", quantity: 2_000 },
       { name: "Moonlight Protection Talisman (Bound)", quantity: 200 },
       { name: "Sun Battle Talisman (Bound)", quantity: 200 },
-      { name: "Gold Chest (Bound)", quantity: 5_000 },
-      { name: "Time Recharger Selection Chest (Bound)", quantity: 1_000 },
+      { name: "Gold Chest (Bound)", quantity: 10_000 },
+      { name: "Time Recharger Selection Chest (Bound)", quantity: 100 },
+      { name: "Night Crows Blessing Stimulant of Growth (Bound)", quantity: 7 },
     ],
   },
 ]

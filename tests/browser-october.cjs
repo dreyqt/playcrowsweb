@@ -52,7 +52,7 @@ async function checkShop(page, server, viewportName) {
     blocked.push(url.origin)
     return route.abort('blockedbyclient')
   })
-  await page.goto(baseUrl)
+  await page.goto(baseUrl + '/?server=v1')
   await page.getByRole('button', { name: new RegExp(`PlayCrows ${server.toUpperCase()}`) }).click()
   const tabs = page.locator('.gift-package-tabs button')
   const labels = await tabs.allTextContents()
@@ -113,7 +113,7 @@ async function checkShop(page, server, viewportName) {
   await expect(page.getByRole('heading', { name: 'Player Information', exact: true })).toBeVisible()
   await expect(page.getByPlaceholder('Enter your Login ID')).toBeVisible()
   for (const amount of [50, 100, 500]) {
-    await page.goto(baseUrl)
+    await page.goto(baseUrl + '/?server=v1')
     await page.getByRole('button', { name: new RegExp(`PlayCrows ${server.toUpperCase()}`) }).click()
     await page.locator('.gift-package-tabs button').filter({ hasText: 'October Packages' }).click()
     const card = page.locator('article.gift-package-card').filter({ has: page.getByText(price(amount), { exact: true }) })

@@ -1,7 +1,6 @@
-// Gateway JWT verification is disabled for invite submissions. Every admin action
+// Keep the archived data accessible to authorized admins. Every admin action
 // explicitly validates the Supabase user and checks the existing admin_users table.
-import schema from './schema.json' with { type: 'json' }
-import { PublicError, MAX_REQUEST_BYTES, text, uuid, invite, validatePayload, inspectImage, sha256, randomCode, readLimitedBody } from './validation.mjs'
+import { PublicError, text, uuid, readLimitedBody } from './validation.mjs'
 
 const allowedOrigins = new Set(['https://playcrowsweb.vercel.app', 'http://localhost:4176', 'http://127.0.0.1:4176', 'http://localhost:8443', 'http://127.0.0.1:8443'])
 const base = Deno.env.get('SUPABASE_URL')!
@@ -40,69 +39,6 @@ async function requireAdmin(request: Request) {
   if (admins.length !== 1) throw new PublicError('This account is not authorized to review research.', 403)
   return user.id as string
 }
-function receipt(saved: Record<string, unknown>, replayed = false) {
-  return { submission: { id: saved.id, reference: saved.reference, status: saved.status, created_at: saved.created_at }, replayed }
-}
-async function removeOwnUpload(path: string) {
-  await api(`/storage/v1/object/${bucket}`, { method: 'DELETE', body: JSON.stringify({ prefixes: [path] }) })
-}
-async function submit(request: Request, bytes: Uint8Array) {
-  const parsed = new Request(request.url, { method: 'POST', headers: { 'Content-Type': request.headers.get('content-type')! }, body: bytes })
-  let form: FormData
-  try { form = await parsed.formData() } catch { throw new PublicError('The submission form is malformed.') }
-  if (form.get('action') !== 'submit') throw new PublicError('Unknown research action.')
-  const tokenHash = await sha256(invite(form.get('inviteCode')))
-  const requestId = uuid(form.get('requestId'))
-  // Invalid random tokens never create rate-limit records or upload files.
-  const invites = await query('research_invites', { select: 'id,expires_at,used_at,revoked_at', token_hash: `eq.${tokenHash}`, limit: '1' })
-  const invitation = invites[0]
-  if (!invitation) throw new PublicError('Invitation code is invalid or unavailable.', 403)
-  await takeLimit(`invite:${invitation.id}`, 10, 600)
-  let input
-  try { input = JSON.parse(text(form.get('payload'), 'Research data', 250000, 2)) } catch (error) {
-    if (error instanceof PublicError) throw error
-    throw new PublicError('The research data is malformed.')
-  }
-  const payload = validatePayload(input, schema)
-  const file = form.get('proof')
-  if (!(file instanceof File)) throw new PublicError('A character screenshot is required.')
-  const image = new Uint8Array(await file.arrayBuffer())
-  const mime = inspectImage(image, file.type)
-  const proofHash = await sha256(image)
-  const payloadHash = await sha256(`${JSON.stringify(payload)}\n${proofHash}`)
-  const existing = await query('research_submissions', { select: 'id,reference,status,created_at,invite_id,payload_sha256,proof_path', id: `eq.${requestId}`, limit: '1' })
-  if (existing[0]) {
-    if (existing[0].invite_id !== invitation.id || existing[0].payload_sha256 !== payloadHash) throw new PublicError('This request reference was already used for different information. Start a new submission.', 409)
-    return receipt(existing[0], true)
-  }
-  if (invitation.used_at || invitation.revoked_at || Date.parse(invitation.expires_at) <= Date.now()) throw new PublicError('Invitation code is expired, already used, or revoked.', 403)
-  // Every attempt has a unique object path. Concurrent retries can only remove
-  // their own object, never the evidence committed by another request.
-  const extension = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'webp'
-  const proofPath = `${requestId}/${crypto.randomUUID()}.${extension}`
-  await api(`/storage/v1/object/${bucket}/${proofPath}`, { method: 'POST', headers: { 'Content-Type': mime, 'x-upsert': 'false' }, body: image })
-  try {
-    const saved = await rpc('research_commit_submission', { p_token_hash: tokenHash, p_request_id: requestId, p_payload: payload,
-      p_payload_sha256: payloadHash, p_proof_path: proofPath, p_proof_sha256: proofHash, p_proof_mime: mime, p_proof_size: image.length })
-    if (saved.proof_path !== proofPath) await removeOwnUpload(proofPath).catch(() => {})
-    return receipt(saved, saved.replayed)
-  } catch (error) {
-    // A timeout may mean the DB committed successfully. Check before deletion.
-    // If reconciliation also fails, keep the private object rather than risk
-    // deleting a submitted player's evidence. Retrying the request is idempotent.
-    try {
-      const rows = await query('research_submissions', { select: 'id,reference,status,created_at,invite_id,payload_sha256,proof_path', id: `eq.${requestId}`, limit: '1' })
-      const saved = rows[0]
-      // A failed fetch can leave a transaction in flight. An empty SELECT is
-      // not proof of rollback. Only clean up a definitive DB rejection, or a
-      // different immutable object already committed for this request ID.
-      if ((saved && saved.proof_path !== proofPath) || (!saved && error instanceof PublicError)) await removeOwnUpload(proofPath).catch(() => {})
-      if (saved?.invite_id === invitation.id && saved?.payload_sha256 === payloadHash) return receipt(saved, true)
-    } catch { /* Leave private evidence intact if commit state cannot be established. */ }
-    throw error
-  }
-}
-
 async function adminAction(request: Request, bytes: Uint8Array) {
   const actor = await requireAdmin(request)
   await takeLimit(`admin:${actor}`, 180, 60)
@@ -126,13 +62,7 @@ async function adminAction(request: Request, bytes: Uint8Array) {
       nextBefore: rows.length > 100 ? `${tail.created_at}|${tail.id}` : null,
     }
   }
-  if (body.action === 'createInvite') {
-    const label = text(body.label, 'Invitation label', 120, 1)
-    await takeLimit(`issue:${actor}`, 30, 3600)
-    const code = randomCode()
-    const saved = await api('/rest/v1/research_invites?select=id,label,created_at,expires_at,used_at,revoked_at', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ label, token_hash: await sha256(code), created_by: actor }) })
-    return { code, invite: saved[0] }
-  }
+  if (body.action === 'createInvite') throw new PublicError('Research submissions are closed.', 410)
   if (body.action === 'revokeInvite') {
     const id = uuid(body.id)
     await api(`/rest/v1/research_invites?id=eq.${id}&revoked_at=is.null`, { method: 'PATCH', body: JSON.stringify({ revoked_at: new Date().toISOString() }) })
@@ -172,10 +102,10 @@ Deno.serve(async (request: Request) => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     if (request.method !== 'POST') throw new PublicError('Use POST for research requests.', 405)
     const type = request.headers.get('content-type') || ''
-    const multipart = type.startsWith('multipart/form-data;')
-    if (!multipart && !type.startsWith('application/json')) throw new PublicError('Unsupported request type.', 415)
-    const bytes = await readLimitedBody(request, multipart ? MAX_REQUEST_BYTES : 16384)
-    return respond(multipart ? await submit(request, bytes) : await adminAction(request, bytes))
+    if (type.startsWith('multipart/form-data')) throw new PublicError('Research submissions are closed.', 410)
+    if (!type.startsWith('application/json')) throw new PublicError('Unsupported request type.', 415)
+    const bytes = await readLimitedBody(request, 16384)
+    return respond(await adminAction(request, bytes))
   } catch (error) {
     if (error instanceof PublicError) return respond({ error: error.message }, error.status)
     console.error('Research request failed; details omitted to protect player information.')

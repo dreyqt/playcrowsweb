@@ -15,6 +15,7 @@ interface CapturePayPalOrderResult {
   status: 'COMPLETED'
   amount: string | null
   currency: string | null
+  discountPercent?: number
 }
 
 function requiredEnv(name: string, value?: string) {

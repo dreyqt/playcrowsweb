@@ -38,7 +38,7 @@ async function noOverflow(page) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Page fits viewport')
 }
 async function openShop(page) {
-  await page.goto(baseUrl)
+  await page.goto(baseUrl + '/?server=v1')
   await expect(page.locator('.gift-package-tabs__button--active')).toHaveText('December Packages')
   await expect(page.locator('article.gift-package-card')).toHaveCount(5)
   await expect(page.locator('.gift-package-tabs')).not.toContainText(/September|October|November/)

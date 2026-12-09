@@ -94,14 +94,9 @@ async function run() {
 
       await page.getByText('Player invitations', { exact: false }).first().click()
       await expect(page.getByText('Latest 100 invitations shown.', { exact: false })).toBeVisible()
-      await page.getByLabel('Player label / Discord name').fill('Trusted QA player')
-      await page.getByRole('button', { name: 'Create invitation', exact: true }).click()
-      await expect(page.locator('.ra-code-box code')).toHaveText(fakeCode)
-      const stored = await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage }, url: location.href }))
-      assert.ok(!stored.includes(fakeCode), 'Invitation code must not enter storage or URL')
-      await page.getByRole('button', { name: 'Hide code', exact: true }).click()
-      await expect(page.locator('.ra-code-box')).toHaveCount(0)
-      results.push('private invitation displayed once without URL/localStorage/sessionStorage persistence')
+      await expect(page.getByRole('button', { name: 'Create invitation', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Player form' })).toHaveCount(0)
+      results.push('historical invitation records remain visible while new invitations are closed')
 
       await page.locator('.ra-submission').first().click()
       await expect(page.getByRole('heading', { name: 'Staff decision' })).toBeVisible()
@@ -152,11 +147,10 @@ async function run() {
       await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
       await expect(page.locator('.ra-submission')).toHaveCount(0)
       await expect(page.locator('.ra-proof')).toHaveCount(0)
-      await expect(page.locator('.ra-code-box')).toHaveCount(0)
       assert.equal(test.state.logoutCalls, 1)
       assert.deepEqual(test.state.pageErrors, [])
       assert.deepEqual(test.state.blocked, [])
-      results.push('sign-out clears queue, evidence, invitation code, and active admin session')
+      results.push('sign-out clears queue, evidence, and active admin session')
       await test.context.close()
     }
     {

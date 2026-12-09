@@ -8,11 +8,11 @@ const starter = 'v3-starter-50'
 const diamond500 = 'v3-diamond-summon-500'
 const diamond1000 = 'v3-diamond-summon-1000'
 
-function load(name, fetch, { env, createClient } = {}) {
+function load(name, fetch, { env, createClient, now = () => Date.now() } = {}) {
   const source = readFileSync(new URL('../supabase/edgefunction/' + name + '/index.ts', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export default /gm, 'const app = ')
   const context = {
-    Request, Response, File, FormData, Date, crypto, btoa, TextEncoder,
+    Request, Response, File, FormData, Date: class extends Date { static now() { return now() } }, crypto, btoa, TextEncoder,
     console: { error() {}, warn() {} }, withSupabase: (_options, handler) => handler,
     Deno: { env: { get: key => env ? env[key] : 'local' } }, fetch, createClient,
   }
@@ -40,6 +40,17 @@ function order(id, packageId = starter, status = 'APPROVED') {
     id: 'CAPTURE' + id, status: 'COMPLETED', amount, create_time: '2026-12-08T01:00:00Z',
   }] }
   return { id, status, purchase_units: [unit] }
+}
+
+const welcomeTime = Date.parse('2026-12-09T15:50:00Z')
+const welcomeEnd = Date.parse('2026-12-09T16:00:00Z')
+
+function applyWelcomePrice(providerOrder) {
+  const unit = providerOrder.purchase_units[0]
+  unit.invoice_id = 'PC-V3-WELCOME-' + welcomeTime + '-0123abcd'
+  unit.amount.value = (Number(unit.amount.value) * 0.9).toFixed(2)
+  for (const capture of unit.payments?.captures ?? []) capture.create_time = new Date(welcomeTime).toISOString()
+  return providerOrder
 }
 
 test('V3 requires its own PayPal credentials and puts exact package identity in provider metadata', async () => {
@@ -104,6 +115,56 @@ test('limited V3 PayPal capture reserves after approval and before exactly one c
   assert.deepEqual(charged, [heldOrder])
 })
 
+test('PayPal creates the welcome price during the offer and refuses a new discounted capture at its exact cutoff', async () => {
+  let now = welcomeTime
+  let created
+  let charged = 0
+  let providerOrder = applyWelcomePrice(order('ORDERA'))
+  const app = load('paypal-checkout', async (url, options) => {
+    if (url.endsWith('/oauth2/token')) return Response.json({ access_token: 'local' })
+    if (url.endsWith('/capture')) {
+      charged++
+      return Response.json(applyWelcomePrice(order('ORDERA', starter, 'COMPLETED')))
+    }
+    if (options.method === 'POST') {
+      created = JSON.parse(options.body).purchase_units[0]
+      return Response.json({ id: 'ORDERA', status: 'CREATED' })
+    }
+    return Response.json(providerOrder)
+  }, { now: () => now })
+  let reserved = 0
+  const context = { supabaseAdmin: {
+    rpc: async (name) => {
+      if (name === 'reserve_v3_shop_package_paypal') reserved++
+      return { data: true, error: null }
+    },
+  }}
+  const fetch = body => app.fetch(request({ server: 'v3', ...body }), context)
+  const create = promoCode => fetch({ action: 'create', selectedPackageId: starter, packageQuantity: 1,
+    playerId: 'PLAYER', username: 'Character', promoCode })
+  assert.equal((await create(' v3welcome10 ')).status, 200)
+  assert.equal(created.amount.value, '45.00')
+  assert.equal(created.invoice_id.split('-')[2], 'WELCOME')
+  assert.equal((await create()).status, 200)
+  assert.equal(created.amount.value, '50.00')
+
+  now = welcomeEnd
+  const expired = await fetch({ action: 'capture', orderId: 'ORDERA', promoCode: 'V3WELCOME10' })
+  assert.equal(expired.status, 409)
+  assert.equal((await expired.json()).code, 'V3_WELCOME_PRICE_CHANGED')
+  assert.equal(reserved, 0)
+  assert.equal(charged, 0)
+  assert.equal((await create('V3WELCOME10')).status, 409)
+  assert.equal((await create()).status, 200)
+  assert.equal(created.amount.value, '50.00')
+
+  providerOrder = applyWelcomePrice(order('ORDERA', starter, 'COMPLETED'))
+  const retry = await fetch({ action: 'capture', orderId: 'ORDERA', promoCode: 'V3WELCOME10' })
+  assert.equal(retry.status, 200)
+  assert.equal((await retry.json()).discountPercent, 10)
+  assert.equal(charged, 0)
+})
+
 test('recovery of two $500 V3 packages preserves identity instead of recording one $1,000 package', async () => {
   let providerOrder = order('ORDERA', diamond500, 'COMPLETED')
   let stored
@@ -121,13 +182,19 @@ test('recovery of two $500 V3 packages preserves identity instead of recording o
   }
   const app = load('recover-paypal-payment', async url => {
     return url.endsWith('/oauth2/token') ? Response.json({ access_token: 'local' }) : Response.json(providerOrder)
-  }, { createClient: () => client })
+  }, { createClient: () => client, now: () => welcomeEnd })
   const recover = () => app.fetch(request({ server: 'v3', paypalId: 'ORDERA' }, true))
   const response = await recover()
   assert.equal(response.status, 200, await response.text())
   assert.equal(stored.server, 'v3')
   assert.equal(stored.package_quantity, 2)
   assert.equal(stored.selected_package_id, diamond500)
+  assert.equal(stored.cumulative_credit_usd, 1000)
+  providerOrder = applyWelcomePrice(order('ORDERA', diamond500, 'COMPLETED'))
+  assert.equal((await recover()).status, 200)
+  assert.equal(stored.amount, 900)
+  assert.equal(stored.discount_percent, 10)
+  assert.equal(stored.promo_code, 'V3WELCOME10')
   assert.equal(stored.cumulative_credit_usd, 1000)
   stored = undefined
   providerOrder.purchase_units[0].reference_id = diamond1000
@@ -136,7 +203,7 @@ test('recovery of two $500 V3 packages preserves identity instead of recording o
 })
 
 test('completed V3 payment may be submitted only against its captured server, package and quantity', async () => {
-  const providerOrder = order('ORDERA', diamond500, 'COMPLETED')
+  const providerOrder = applyWelcomePrice(order('ORDERA', diamond500, 'COMPLETED'))
   const submitted = []
   const client = {
     from(table) {
@@ -152,7 +219,7 @@ test('completed V3 payment may be submitted only against its captured server, pa
   }
   const app = load('submit-donation', async url => {
     return url.endsWith('/oauth2/token') ? Response.json({ access_token: 'local' }) : Response.json(providerOrder)
-  }, { env: { PAYPAL_CLIENT_ID_V3: 'v3-client', PAYPAL_CLIENT_SECRET_V3: 'v3-secret' } })
+  }, { env: { PAYPAL_CLIENT_ID_V3: 'v3-client', PAYPAL_CLIENT_SECRET_V3: 'v3-secret' }, now: () => welcomeEnd })
   const submit = (packageId, price, quantity) => {
     const form = new FormData()
     for (const [key, value] of Object.entries({
@@ -168,7 +235,11 @@ test('completed V3 payment may be submitted only against its captured server, pa
   assert.equal(submitted.length, 0)
   const verified = await submit(diamond500, 500, 2)
   assert.equal(verified.status, 201, await verified.text())
-  assert.equal(submitted[0].payment_verified_at, '2026-12-08T01:00:00.000Z')
+  assert.equal(submitted[0].payment_verified_at, new Date(welcomeTime).toISOString())
   assert.equal(submitted[0].event_bonus_selection_count, 0)
   assert.equal(submitted[0].server, 'v3')
+  assert.equal(submitted[0].amount, 900)
+  assert.equal(submitted[0].discount_percent, 10)
+  assert.equal(submitted[0].promo_code, 'V3WELCOME10')
+  assert.equal(submitted[0].cumulative_credit_usd, 1000)
 })

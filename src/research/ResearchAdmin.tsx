@@ -54,7 +54,7 @@ function Login({ message }: { message: string }) {
     <label>Password<input required type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
     {(message || error) && <p className="ra-error" role="alert">{error || message}</p>}
     <button className="ra-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-    <a className="ra-text-link" href="/research">Back to player research</a>
+
   </form></main>
 }
 
@@ -79,8 +79,6 @@ export default function ResearchAdmin() {
   const [proofError, setProofError] = useState(false)
   const [notes, setNotes] = useState('')
   const [checked, setChecked] = useState(false)
-  const [inviteLabel, setInviteLabel] = useState('')
-  const [issuedCode, setIssuedCode] = useState('')
   const authVersion = useRef(0)
   const detailVersion = useRef(0)
   const listVersion = useRef(0)
@@ -104,7 +102,7 @@ export default function ResearchAdmin() {
     const version = ++authVersion.current
     setAuthorized(false); setRows([]); setInvites([]); setInvitesTruncated(false); setDetail(null); setSelectedId(null)
     selectedRef.current = null; detailVersion.current++; listVersion.current++
-    setIssuedCode(''); setNotes(''); setChecked(false); setNextBefore(null); setLoaded(false)
+    setNotes(''); setChecked(false); setNextBefore(null); setLoaded(false)
     setError(''); setMessage(''); setLoading(false); setBusy(false); setDetailLoading(false)
     if (!session) { setChecking(false); return }
     setChecking(true)
@@ -168,23 +166,13 @@ export default function ResearchAdmin() {
     finally { if (version === detailVersion.current) setDetailLoading(false) }
   }
 
-  async function createInvite(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(''); setMessage(''); setIssuedCode('')
-    try {
-      const result = await request<{ code: string; invite: Invite }>({ action: 'createInvite', label: inviteLabel.trim() })
-      setIssuedCode(result.code); setInvites(current => [result.invite, ...current]); setInviteLabel('')
-      setMessage('Invitation created. Copy the code now and share it privately with the player.')
-    } catch (cause) { report(cause) }
-    finally { setBusy(false) }
-  }
-
   async function revokeInvite(invite: Invite) {
-    if (!window.confirm(`Revoke the unused invitation for “${invite.label}”? The player will need a new code.`)) return
+    if (!window.confirm(`Revoke the unused invitation for “${invite.label}”? This marks the code as revoked.`)) return
     setBusy(true); setError(''); setMessage('')
     try {
       await request({ action: 'revokeInvite', id: invite.id })
       setInvites(current => current.map(item => item.id === invite.id ? { ...item, revoked_at: new Date().toISOString() } : item))
-      setIssuedCode(''); setMessage('Invitation revoked.')
+      setMessage('Invitation revoked.')
     } catch (cause) { report(cause) }
     finally { setBusy(false) }
   }
@@ -219,33 +207,31 @@ export default function ResearchAdmin() {
 
   async function signOut() {
     authVersion.current++; detailVersion.current++; listVersion.current++
-    setAuthorized(false); setRows([]); setInvites([]); setDetail(null); setIssuedCode(''); setNotes(''); setChecked(false)
+    setAuthorized(false); setRows([]); setInvites([]); setDetail(null); setNotes(''); setChecked(false)
     try { const result = await supabase.auth.signOut(); if (result.error) throw result.error; setSession(null) }
     catch { setAuthError('Sign-out could not be confirmed. Close this tab and sign out from the main admin dashboard.'); setSession(null) }
   }
 
   if (checking) return <main className="research-admin ra-login"><p role="status">Checking administrator access…</p></main>
   if (!session) return <Login message={authError} />
-  if (!authorized) return <main className="research-admin ra-login"><div className="ra-panel"><h1>Administrator access required</h1><p role="alert">{authError}</p><button className="ra-primary" onClick={() => void signOut()}>Sign out and use another account</button><a href="/research">Back to research</a></div></main>
+  if (!authorized) return <main className="research-admin ra-login"><div className="ra-panel"><h1>Administrator access required</h1><p role="alert">{authError}</p><button className="ra-primary" onClick={() => void signOut()}>Sign out and use another account</button></div></main>
 
   const visibleRows = rows.filter(item => filter === 'all' || item.status === filter)
   const profile = detail?.submission.payload?.profile
   return <div className="research-admin">
     <header className="ra-header"><div><a className="ra-wordmark" href="/admin">PLAYCROWS <span>ADMIN</span></a><h1>Research review</h1></div>
-      <nav aria-label="Administrator navigation"><a href="/admin">Donation admin</a><a href="/admin/events">Event admin</a><a href="/research">Player form ↗</a><button onClick={() => void signOut()}>Sign out</button></nav>
+      <nav aria-label="Administrator navigation"><a href="/admin">Donation admin</a><a href="/admin/events">Event admin</a><button onClick={() => void signOut()}>Sign out</button></nav>
     </header>
     <main className="ra-main">
-      <div className="ra-intro"><p className="ra-eyebrow">Official Night Crows · Orb / Cannon / Gauntlets</p><p>Invite experienced players, inspect their evidence, and accept only the research you have checked. Approval is a staff assessment, not automatic proof.</p></div>
+      <div className="ra-intro"><p className="ra-eyebrow">Official Night Crows · Orb / Cannon / Gauntlets</p><p>Research submissions are closed. Staff can review and export previously submitted evidence.</p></div>
       {error && <p className="ra-error ra-banner" role="alert">{error}</p>}
       {message && <p className="ra-notice ra-banner" role="status">{message}</p>}
       <details className="ra-panel ra-invitations">
-        <summary>Player invitations <span>{invites.filter(item => !item.used_at && !item.revoked_at && new Date(item.expires_at) > new Date()).length} active in latest list</span></summary>
-        <p className="ra-muted">Check the player’s official-server experience through your community first. Each private code permits one submission of up to 30 research entries and expires after 14 days.</p>
-        <form className="ra-invite-form" onSubmit={event => void createInvite(event)}><label>Player label / Discord name<input required maxLength={120} value={inviteLabel} onChange={event => setInviteLabel(event.target.value)} placeholder="For your staff records" /></label><button className="ra-primary" disabled={busy || !inviteLabel.trim()}>Create invitation</button></form>
-        {issuedCode && <div className="ra-code-box"><p><strong>Copy this code now.</strong> It will not be shown again after leaving this page.</p><code>{issuedCode}</code><div className="ra-actions"><button onClick={() => void navigator.clipboard.writeText(issuedCode).then(() => setMessage('Invitation code copied. Share it privately with the intended player.')).catch(() => setError('Copy was unavailable. Select and copy the code above.'))}>Copy code</button><button onClick={() => setIssuedCode('')}>Hide code</button></div><p>Send the player the form address and this code separately. Never post codes in public channels.</p></div>}
+        <summary>Player invitations <span>{invites.filter(item => !item.used_at && !item.revoked_at && new Date(item.expires_at) > new Date()).length} unused in latest list</span></summary>
+        <p className="ra-muted">Review invitation records from the research program.</p>
         <div className="ra-invite-list">{invites.map(invite => <div className="ra-invite-row" key={invite.id}><div><strong>{invite.label}</strong><small>Expires {showDate(invite.expires_at)} SGT</small></div><span>{invite.revoked_at ? 'Revoked' : invite.used_at ? 'Used' : new Date(invite.expires_at) <= new Date() ? 'Expired' : 'Active'}</span>{!invite.used_at && !invite.revoked_at && new Date(invite.expires_at) > new Date() && <button disabled={busy} onClick={() => void revokeInvite(invite)}>Revoke</button>}</div>)}</div>
         {invitesTruncated && <p className="ra-notice">Latest 100 invitations shown. Older invitation records are retained privately.</p>}
-        {loaded && !invites.length && <p className="ra-muted">No invitations yet. Create one for your first contributor.</p>}
+        {loaded && !invites.length && <p className="ra-muted">No invitations in the archive.</p>}
       </details>
       <div className="ra-workspace">
         <aside className="ra-panel ra-queue"><div className="ra-panel-heading"><h2>Submissions</h2><button disabled={loading || busy} onClick={() => void load()}>{loading ? 'Loading…' : 'Refresh'}</button></div>

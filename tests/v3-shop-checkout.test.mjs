@@ -26,7 +26,7 @@ const { V3_GIFT_PACKAGES } = load('../src/v3GiftPackages.ts', ['V3_GIFT_PACKAGES
 const edgePath = name => '../supabase/edgefunction/' + name + '/index.ts'
 const { app } = load(edgePath('submit-donation'), ['app'])
 
-async function submit(pack, overrides = {}, eligible = true) {
+async function submit(pack, overrides = {}, eligible = true, appUnderTest = app) {
   const state = { uploaded: false, purchase: null, rpc: [] }
   const admin = {
     rpc: async (name, args) => {
@@ -62,7 +62,7 @@ async function submit(pack, overrides = {}, eligible = true) {
   const body = new FormData()
   for (const [key, value] of Object.entries(fields)) body.set(key, String(value))
   body.set('receipt', new File(['fixture'], 'receipt.png', { type: 'image/png' }))
-  const response = await app.fetch(new Request('https://local.test/submit', { method: 'POST', body }), { supabaseAdmin: admin })
+  const response = await appUnderTest.fetch(new Request('https://local.test/submit', { method: 'POST', body }), { supabaseAdmin: admin })
   return { response, state }
 }
 
@@ -111,5 +111,50 @@ test('invalid V3 entitlement, price, server and limited tier attempts never uplo
     assert.equal(state.uploaded, false)
     assert.equal(state.purchase, null)
   }
+})
+
+test('V3 welcome pricing applies through the last millisecond and preserves the full credits for every tier', async () => {
+  const active = load(edgePath('submit-donation'), ['app'], {
+    Date: class extends Date { static now() { return Date.parse('2026-12-09T15:59:59.999Z') } },
+  }).app
+  for (const [currency, rate] of [['USD', 1], ['PHP', 65], ['GBP', 0.79]]) {
+    for (const pack of V3_GIFT_PACKAGES) {
+      const { response, state } = await submit(pack, {
+        currency, quotedCurrencyRate: rate, promoCode: ' v3welcome10 ',
+      }, true, active)
+      assert.equal(response.status, 201, await response.text())
+      assert.equal(state.purchase.amount, Math.round(pack.amount * rate * 90) / 100)
+      assert.equal(state.purchase.discount_percent, 10)
+      assert.equal(state.purchase.promo_code, 'V3WELCOME10')
+      assert.equal(state.purchase.cumulative_credit_usd, pack.amount)
+      assert.equal(state.purchase.event_bonus_selection_count, 0)
+    }
+  }
+
+  const starter = V3_GIFT_PACKAGES.find(pack => pack.id === 'v3-starter-50')
+  const original = await submit(starter, {}, true, active)
+  assert.equal(original.response.status, 201)
+  assert.equal(original.state.purchase.amount, 3250)
+  assert.equal(original.state.purchase.discount_percent, 0)
+
+  const wrongServer = await submit(starter, { server: 'v1', promoCode: 'V3WELCOME10' }, true, active)
+  assert.equal(wrongServer.response.status, 400)
+  assert.equal(wrongServer.state.uploaded, false)
+})
+
+test('expired discounted V3 receipt quotes are stopped before upload or persistence', async () => {
+  const expired = load(edgePath('submit-donation'), ['app'], {
+    Date: class extends Date { static now() { return Date.parse('2026-12-09T16:00:00Z') } },
+  }).app
+  const starter = V3_GIFT_PACKAGES.find(pack => pack.id === 'v3-starter-50')
+  const { response, state } = await submit(starter, { promoCode: 'V3WELCOME10' }, true, expired)
+  assert.equal(response.status, 409)
+  assert.equal((await response.json()).code, 'V3_WELCOME_PRICE_CHANGED')
+  assert.equal(state.uploaded, false)
+  assert.equal(state.purchase, null)
+
+  const regular = await submit(starter, {}, true, expired)
+  assert.equal(regular.response.status, 201)
+  assert.equal(regular.state.purchase.amount, 3250)
 })
 

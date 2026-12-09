@@ -38,7 +38,7 @@ async function finish(t,name){
  await t.context.close();count++;console.log('PASS '+name)
 }
 async function amount(page,currency){
- await page.goto(base)
+ await page.goto(base + '/?server=v1')
  const card=page.locator('article.gift-package-card').filter({has:page.getByText('$100',{exact:true})})
  await card.getByRole('button',{name:'Select DECEMBER PACKAGE',exact:true}).click()
  await page.getByRole('button',{name:currency==='PHP'?'₱ PHP':currency==='GBP'?'£ GBP':'$ USD',exact:true}).click()

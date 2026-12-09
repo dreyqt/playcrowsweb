@@ -9,6 +9,7 @@ import {
 import { displayAmount } from '../../utils'
 import { useI18n } from '../../i18n'
 import { useBonusI18n } from '../../bonusI18n'
+import { getV3WelcomeDiscount, useV3WelcomeDiscount, V3_WELCOME_CODE, V3_WELCOME_PERCENT } from '../../v3Welcome'
 import {
   EARLY_PROMO_CODE,
   EARLY_PROMO_DISCOUNT_PERCENT,
@@ -105,7 +106,7 @@ function PayPalCheckout({
   data: FormData
   selectedPackageId: string | null
   promoCode: string | null
-  onCompleted: (result: { orderId: string; captureId: string }) => void
+  onCompleted: (result: { orderId: string; captureId: string; discountPercent?: number }) => void
   onConfirmationPending: (pending: boolean) => void
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -138,7 +139,7 @@ function PayPalCheckout({
       setStatus('completed')
       setMessage(`Payment completed · ${result.captureId}`)
       onConfirmationPending(false)
-      onCompleted({ orderId: result.orderId, captureId: result.captureId })
+      onCompleted({ orderId: result.orderId, captureId: result.captureId, discountPercent: result.discountPercent })
     } catch (error) {
       if (!mounted.current) return
       setStatus('error')
@@ -364,10 +365,15 @@ export function StepPayment({
   const paymentMethods = server === 'v3' && !getPayPalClientId('v3')
     ? PAYMENT_METHODS.filter(method => method.id !== 'paypal')
     : PAYMENT_METHODS
-  const promoActive = useEarlyPromoActive(server)
-  const promoRequested = appliedPromoCode === EARLY_PROMO_CODE
-  const promoApplied =
-    promoRequested && promoActive && isPromoPaymentEligible(data.paymentMethod)
+  const v3 = server === 'v3'
+  const earlyPromoActive = useEarlyPromoActive(server)
+  const welcomeDiscount = useV3WelcomeDiscount(server)
+  const promoActive = v3 ? welcomeDiscount > 0 : earlyPromoActive
+  const offerCode = v3 ? V3_WELCOME_CODE : EARLY_PROMO_CODE
+  const offerPercent = v3 ? V3_WELCOME_PERCENT : EARLY_PROMO_DISCOUNT_PERCENT
+  const capturedV3Payment = v3 && data.paymentMethod === 'paypal' && data.paypalPaymentStatus === 'COMPLETED'
+  const promoRequested = capturedV3Payment ? data.paypalDiscountPercent === V3_WELCOME_PERCENT : appliedPromoCode === offerCode
+  const promoApplied = promoRequested && (capturedV3Payment || promoActive && (v3 || isPromoPaymentEligible(data.paymentMethod)))
 
   useEffect(() => {
     if (!promoActive) {
@@ -377,8 +383,9 @@ export function StepPayment({
   }, [promoActive])
 
   const continuePayment = () => {
-    if (promoRequested && !isEarlyPromoActive(server)) {
-      setPromoMessage(t('promoExpiredReview'))
+    const activeNow = v3 ? getV3WelcomeDiscount(server) > 0 : isEarlyPromoActive(server)
+    if (promoRequested && !capturedV3Payment && !activeNow) {
+      setPromoMessage(t(v3 ? 'v3WelcomeExpired' : 'promoExpiredReview'))
       setPromoMessageType('error')
       return
     }
@@ -402,7 +409,8 @@ export function StepPayment({
       : getDiscountedPackageAmount(
           selectedPackageAmount,
           data.currency,
-          packageQuantity
+          packageQuantity,
+          offerPercent
         )
 
   const usdEquivalent = (() => {
@@ -413,7 +421,7 @@ export function StepPayment({
       return (
         selectedPackageAmount *
         packageQuantity *
-        (1 - EARLY_PROMO_DISCOUNT_PERCENT / 100)
+        (1 - offerPercent / 100)
       )
     }
 
@@ -433,7 +441,7 @@ export function StepPayment({
     )
 
     if (result.success) {
-      setRedeemCode(EARLY_PROMO_CODE)
+      setRedeemCode(offerCode)
     }
   }
 
@@ -444,13 +452,14 @@ export function StepPayment({
     setPromoMessageType('')
   }
 
-  const completePayPalPayment = useCallback((result: { orderId: string; captureId: string }) => {
+  const completePayPalPayment = useCallback((result: { orderId: string; captureId: string; discountPercent?: number }) => {
     onUpdate({
       paymentMethod: 'paypal',
       currency: 'USD',
       paypalOrderId: result.orderId,
       paypalCaptureId: result.captureId,
       paypalPaymentStatus: 'COMPLETED',
+      paypalDiscountPercent: result.discountPercent,
     })
     onNext()
   }, [onNext, onUpdate])
@@ -518,7 +527,7 @@ export function StepPayment({
               </div>
 
               <div className="mt-1 text-[10px] font-bold text-[#22c55e]">
-                {EARLY_PROMO_DISCOUNT_PERCENT}% {t('discountApplied')}
+                {offerPercent}% {t('discountApplied')}
               </div>
             </>
           ) : (
@@ -539,7 +548,7 @@ export function StepPayment({
       <V1CumulativeEstimate server={server} amount={selectedPackageAmount} quantity={packageQuantity} />
 
       {/* Redeem Code */}
-      {server === 'v1' && (
+      {(server === 'v1' || v3 && (promoActive || promoRequested)) && !capturedV3Payment && (
       <Card className="p-5">
         <div className="flex flex-col gap-4">
           <div>
@@ -548,9 +557,9 @@ export function StepPayment({
             </div>
 
             <p className="mt-1 text-xs leading-5 text-[#77746e]">
-              {t('redeemDesc')}
+              {t(v3 ? 'v3WelcomeOffer' : 'redeemDesc')}
             </p>
-            <p className="mt-2 text-xs font-semibold leading-5 text-[#c9aa68]">{t('promoPaymentMethods')}</p>
+            <p className="mt-2 text-xs font-semibold leading-5 text-[#c9aa68]">{t(v3 ? 'v3WelcomeUntil' : 'promoPaymentMethods')}</p>
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -599,7 +608,7 @@ export function StepPayment({
           discountedPackageAmount !== null ? (
             <div className="rounded-xl border border-[#22c55e]/35 bg-[#22c55e]/5 px-4 py-3">
               <div className="text-sm font-bold text-[#22c55e]">
-                {EARLY_PROMO_CODE} {t('appliedSuccessfully')}
+                {offerCode} {t('appliedSuccessfully')}
               </div>
 
               <p className="mt-1 text-xs leading-5 text-[#b8c3d4]">
@@ -628,7 +637,7 @@ export function StepPayment({
 
           {!promoActive && (
             <div role="alert" className="text-xs text-[#ef4444]">
-              {t(promoRequested ? 'promoExpiredReview' : 'earlyPromotionEnded')}
+              {t(v3 ? 'v3WelcomeExpired' : promoRequested ? 'promoExpiredReview' : 'earlyPromotionEnded')}
             </div>
           )}
         </div>
@@ -646,7 +655,7 @@ export function StepPayment({
               key={method.id}
               disabled={confirmationPending || paymentLocked}
               onClick={() => {
-                if (method.id === 'paypal') {
+                if (method.id === 'paypal' && !v3) {
                   onRemovePromoCode()
                   setPromoMessage(t('promoPayPalExcluded'))
                   setPromoMessageType('')
@@ -770,12 +779,12 @@ export function StepPayment({
           )}
 
           {/* PayPal */}
-          {data.paymentMethod === 'paypal' && (
+          {data.paymentMethod === 'paypal' && !capturedV3Payment && (
             <PayPalCheckout
               server={server}
               data={data}
               selectedPackageId={selectedPackageId}
-              promoCode={null}
+              promoCode={v3 ? appliedPromoCode : null}
               onCompleted={completePayPalPayment}
               onConfirmationPending={setConfirmationPending}
             />

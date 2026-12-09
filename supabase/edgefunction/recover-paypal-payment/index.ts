@@ -136,6 +136,27 @@ const V3_GIFT_PACKAGES: Record<string, GiftPackageDefinition> = {
 const GIFT_PACKAGES_BY_SERVER = { v1: V1_GIFT_PACKAGES, v2: V2_GIFT_PACKAGES, v3: V3_GIFT_PACKAGES } as const
 type PlayCrowsServer = keyof typeof GIFT_PACKAGES_BY_SERVER
 
+
+// December 9, 2026 in GMT+8. Keep the exact cutoff in sync with the storefront.
+const V3_WELCOME_CODE = 'V3WELCOME10'
+const V3_WELCOME_PERCENT = 10
+const V3_WELCOME_START = Date.parse('2026-12-08T16:00:00Z')
+const V3_WELCOME_END = Date.parse('2026-12-09T16:00:00Z')
+
+function isV3WelcomeActive(timestamp: number) {
+  return timestamp >= V3_WELCOME_START && timestamp < V3_WELCOME_END
+}
+
+function getV3PaidDiscount(originalAmount: number, paidAmount: number, invoiceId: unknown): number | null {
+  if (Math.abs(paidAmount - originalAmount) < 0.001) return 0
+  const invoice = /^PC-V3-WELCOME-(\d{13})-[a-f0-9]{8}$/.exec(String(invoiceId ?? ''))
+  const discountedAmount = Math.round(originalAmount * (100 - V3_WELCOME_PERCENT)) / 100
+  if (invoice && isV3WelcomeActive(Number(invoice[1])) && Math.abs(paidAmount - discountedAmount) < 0.001) {
+    return V3_WELCOME_PERCENT
+  }
+  return null
+}
+
 const EARLY_PROMO_CODE = 'WEEKEND10'
 const EARLY_PROMO_DISCOUNT_PERCENT = 10
 // Exclusive cutoff: September 28, 2026 at 00:00 Singapore / GMT+8.
@@ -202,14 +223,15 @@ function isV3LimitedPackage(server: string, packageId: string) {
   return server === 'v3' && (packageId === 'v3-starter-50' || packageId === 'v3-progression-200')
 }
 
-function inferPackage(server: PlayCrowsServer, title: string, quantity: number, totalPaid: number, referenceId?: unknown) {
+function inferPackage(server: PlayCrowsServer, title: string, quantity: number, totalPaid: number, referenceId?: unknown, invoiceId?: unknown) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) return null
   if (server === 'v3') {
     if (typeof referenceId !== 'string' || !Object.hasOwn(V3_GIFT_PACKAGES, referenceId)) return null
     const item = V3_GIFT_PACKAGES[referenceId]
-    if (item.title !== title || Math.abs(totalPaid - item.amount * quantity) >= 0.001 ||
+    const discountPercent = getV3PaidDiscount(item.amount * quantity, totalPaid, invoiceId)
+    if (item.title !== title || discountPercent === null ||
         (isV3LimitedPackage(server, referenceId) && quantity !== 1)) return null
-    return { id: referenceId, ...item, promoCode: null, discountPercent: 0 }
+    return { id: referenceId, ...item, promoCode: discountPercent > 0 ? V3_WELCOME_CODE : null, discountPercent }
   }
   const unitPaid = Math.round((totalPaid / quantity) * 100) / 100
   const catalog = Object.entries(GIFT_PACKAGES_BY_SERVER[server]).filter(([, item]) => item.title.toLowerCase() === title.toLowerCase())
@@ -275,7 +297,10 @@ export default {
       if (custom.server !== server || description.server !== server) return jsonResponse({ error: `This payment belongs to PlayCrows ${custom.server.toUpperCase()}, not ${server.toUpperCase()}.` }, 409)
       const currency = String(capture.amount?.currency_code ?? ''); const totalPaid = Number(capture.amount?.value)
       if (currency !== 'USD' || !Number.isFinite(totalPaid) || totalPaid <= 0) return jsonResponse({ error: 'The PayPal capture amount/currency could not be verified.' }, 422)
-      const recoveredPackage = inferPackage(server, description.title, description.quantity, totalPaid, unit?.reference_id)
+      if (server === 'v3' && (unit?.amount?.currency_code !== 'USD' || Number(unit?.amount?.value) !== totalPaid)) {
+        return jsonResponse({ error: 'The PayPal capture amount does not match the V3 order.' }, 422)
+      }
+      const recoveredPackage = inferPackage(server, description.title, description.quantity, totalPaid, unit?.reference_id, unit?.invoice_id)
       if (!recoveredPackage) return jsonResponse({ error: `The paid amount (${currency} ${totalPaid.toFixed(2)}) and PayPal description (${description.title} ×${description.quantity}) do not map uniquely to the current package catalog.` }, 422)
       // A payment captured during the promotion can be recovered after it ends.
       // Use PayPal's capture timestamp rather than the recovery request time.

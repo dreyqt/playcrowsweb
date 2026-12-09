@@ -1,10 +1,9 @@
 import CrowLogo from '../assets/playcrows-icon.jpg'
-import type { PlayCrowsServer } from '../server'
-import { PLAYCROWS_SERVERS, PUBLIC_SHOP_SERVERS } from '../server'
+import { PLAYCROWS_SERVERS, PUBLIC_SHOP_SERVERS, V1_SHOP_PATH, V3_SHOP_PATH } from '../server'
 import { LanguageSelector } from './LanguageSelector'
 import { useI18n } from '../i18n'
 
-export function ServerSelection({ onSelect }: { onSelect: (server: PlayCrowsServer) => void }) {
+export function ServerSelection() {
   const { t } = useI18n()
 
   return (
@@ -27,8 +26,7 @@ export function ServerSelection({ onSelect }: { onSelect: (server: PlayCrowsServ
 
         <section className="relative z-10 w-full">
           <div className="mx-auto max-w-2xl text-center">
-            <div className="text-xs font-black uppercase tracking-[0.28em] text-[#d6ad54]">WEB SHOP</div>
-            <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-5xl">Select Your Server</h1>
+            <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-5xl">{t('chooseShopServer')}</h1>
           </div>
 
           <div className="mx-auto mt-10 grid max-w-4xl gap-5 sm:grid-cols-2">
@@ -37,11 +35,10 @@ export function ServerSelection({ onSelect }: { onSelect: (server: PlayCrowsServ
               const isV3 = server.id === 'v3'
 
               return (
-                <button
+                <a
                   key={server.id}
-                  type="button"
-                  onClick={() => onSelect(server.id)}
-                  className={`group relative min-h-[290px] overflow-hidden rounded-2xl border p-7 text-left transition-all sm:p-8 ${
+                  href={isV3 ? V3_SHOP_PATH : V1_SHOP_PATH}
+                  className={`group relative min-h-[290px] overflow-hidden rounded-2xl border p-7 text-left no-underline transition-all sm:p-8 ${
                     isV3
                       ? 'border-[#8b5cf6]/60 bg-[#11101a] shadow-[0_20px_65px_rgba(0,0,0,0.35)] hover:-translate-y-1 hover:border-[#a78bfa] hover:shadow-[0_24px_80px_rgba(139,92,246,0.18)]'
                       : 'border-[#8f6c28]/70 bg-[#12110e] shadow-[0_20px_65px_rgba(0,0,0,0.35)] hover:-translate-y-1 hover:border-[#d6ad54] hover:shadow-[0_24px_80px_rgba(183,132,35,0.16)]'
@@ -69,20 +66,10 @@ export function ServerSelection({ onSelect }: { onSelect: (server: PlayCrowsServ
                         {server.shortName}
                       </div>
 
-                      <div className={`rounded-full border px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.18em] ${
-                        isV3
-                          ? 'border-[#a78bfa]/35 bg-[#8b5cf6]/10 text-[#c4b5fd]'
-                          : 'border-[#d6ad54]/30 bg-[#d6ad54]/10 text-[#d6ad54]'
-                      }`}>
-                        Available
-                      </div>
                     </div>
 
                     <div className="mt-auto pt-14">
                       <h2 className="text-2xl font-black text-[#f2eee6] sm:text-3xl">{server.name}</h2>
-                      <p className={`mt-2 text-sm font-semibold ${isV3 ? 'text-[#a78bfa]' : 'text-[#c9aa68]'}`}>
-                        {server.description}
-                      </p>
 
                       <div
                         className={`mt-7 flex h-11 items-center justify-center rounded-xl border text-xs font-black uppercase tracking-[0.16em] transition-all ${
@@ -91,16 +78,15 @@ export function ServerSelection({ onSelect }: { onSelect: (server: PlayCrowsServ
                             : 'border-[#d6ad54]/60 bg-gradient-to-r from-[#8c6624] to-[#d0a650] text-[#090a0c] group-hover:brightness-110'
                         }`}
                       >
-                        Enter WEB Shop
+                        {isV3 ? t('v3Shop') : t('v1Shop')}
                       </div>
                     </div>
                   </div>
-                </button>
+                </a>
               )
             })}
           </div>
 
-          <p className="mt-7 text-center text-xs text-[#66635e]">Please verify your server before completing payment. Orders are fulfilled only on the selected server.</p>
         </section>
       </main>
     </div>

@@ -8,6 +8,7 @@ import { DecemberBonusNotice } from './DecemberBonusNotice'
 import { getEventCumulativeValue, useEarlyPromoActive } from '../promo'
 import { V1EventNotice } from './V1EventNotice'
 import { isLimitedV3Package } from '../lib/boostingPurchaseLimit'
+import { useV3WelcomeDiscount, V3_WELCOME_END } from '../v3Welcome'
 
 interface GiftPackagesProps {
   server: PlayCrowsServer
@@ -23,6 +24,8 @@ type ShopCategory = Exclude<GiftPackageCategory, 'september-supply' | 'october-s
  * or different name/capitalization inside public/images/.
  */
 const REWARD_ICON_ALIASES: Record<string, string> = {
+  "Gaspard's Savage Greatsword (Bound)": 'gaspars_savage_greatsword.png',
+  "Zenesia's Ruling Segum (Attributed)": 'ruling_segum_of_zenesia.png',
   'Phoeneia of the Sun': 'Phoeneia_of_the_Sun.png',
   'Auroral Albanion': 'Auroral_Albanion.png',
   'Stymphalox of Steel': 'Stymphalox_of_Steel.png',
@@ -68,6 +71,13 @@ const REWARD_ICON_ALIASES: Record<string, string> = {
   'Brilliant Weapon Refinement Stone (Bound)': 'brilliant_weapon_refinement_stone.png',
   'Brilliant Armor Refinement Stone (Bound)': 'brilliant_armor_refinement_stone.png',
   'Brilliant Accessory Refinement Stone (Bound)': 'brilliant_accessory_refinement_stone.png',
+  'Brilliant Weapon Refinement Stone Chest (Bound)': 'brilliant_refinement_stone_selection_chest.png',
+  'Brilliant Armor Refinement Stone Chest (Bound)': 'brilliant_refinement_stone_selection_chest.png',
+  'Brilliant Accessory Refinement Stone Chest (Bound)': 'brilliant_refinement_stone_selection_chest.png',
+  'Night Crows Gear I x11 Selection Chest (Bound)': 'gear-chest.png',
+  'Night Crows Gear II x11 Selection Chest (Bound)': 'gear-chest.png',
+  'Night Crows Gear III x11 Selection Chest (Bound)': 'gear-chest.png',
+  'Radiant Enhancement Scroll Selection Chest (Bound)': 'enhance_radiance_scroll_box.png',
   'Time Charging Device - Harpenon Sanctum (Attribution)': 'time_charging_harpenon.png',
   'Time Charging Device - Harpenon Sanctum (Bound)': 'time_charging_harpenon.png',
   '[L] Weapon Style Summon Challenge Ticket (Bound)': 'weapon_style_challenge_ticket.png',
@@ -143,6 +153,7 @@ function RewardIcon({ name, tMissing, unavailable }: { name: string; tMissing: s
 export function GiftPackages({ server, selectedPackageId, onSelectPackage }: GiftPackagesProps) {
   const { t } = useI18n()
   const promoActive = useEarlyPromoActive(server)
+  const welcomeDiscount = useV3WelcomeDiscount(server)
   const giftPackages = useMemo(() => getGiftPackages(server), [server])
   const sections: Record<ShopCategory, { title: string; description: string }> = {
     'december-supply': { title: t('decemberPackages'), description: t('decemberPackagesDesc') },
@@ -217,7 +228,13 @@ export function GiftPackages({ server, selectedPackageId, onSelectPackage }: Gif
         <p>{t('webShopIntro')}</p>
       </div>
 
-      <div className="mb-6"><V1EventNotice server={server} /></div>
+      {welcomeDiscount > 0 && (
+        <aside className="mb-6 rounded-xl border border-[#a78bfa]/45 bg-[#8b5cf6]/10 p-4 sm:p-5">
+          <p className="text-base font-bold text-[#e9ddff]">{t('v3WelcomeOffer')}</p>
+          <time dateTime={V3_WELCOME_END} className="mt-2 block text-sm text-[#c4b5fd]">{t('v3WelcomeUntil')}</time>
+        </aside>
+      )}
+      {server === 'v1' && <div className="mb-6"><V1EventNotice server={server} /></div>}
 
       {server === 'v1' && activeCategory !== 'december-supply' && (
         <div className="mb-6">

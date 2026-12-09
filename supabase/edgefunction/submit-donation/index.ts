@@ -465,6 +465,27 @@ function isRetiredMonthlyPackage(packageId: string) {
   return /^(?:september|october|november)-supply-/.test(packageId)
 }
 
+
+// December 9, 2026 in GMT+8. Keep the exact cutoff in sync with the storefront.
+const V3_WELCOME_CODE = 'V3WELCOME10'
+const V3_WELCOME_PERCENT = 10
+const V3_WELCOME_START = Date.parse('2026-12-08T16:00:00Z')
+const V3_WELCOME_END = Date.parse('2026-12-09T16:00:00Z')
+
+function isV3WelcomeActive(timestamp: number) {
+  return timestamp >= V3_WELCOME_START && timestamp < V3_WELCOME_END
+}
+
+function getV3PaidDiscount(originalAmount: number, paidAmount: number, invoiceId: unknown): number | null {
+  if (Math.abs(paidAmount - originalAmount) < 0.001) return 0
+  const invoice = /^PC-V3-WELCOME-(\d{13})-[a-f0-9]{8}$/.exec(String(invoiceId ?? ''))
+  const discountedAmount = Math.round(originalAmount * (100 - V3_WELCOME_PERCENT)) / 100
+  if (invoice && isV3WelcomeActive(Number(invoice[1])) && Math.abs(paidAmount - discountedAmount) < 0.001) {
+    return V3_WELCOME_PERCENT
+  }
+  return null
+}
+
 const EARLY_PROMO_CODE = 'WEEKEND10'
 const EARLY_PROMO_DISCOUNT_PERCENT = 10
 // Exclusive cutoff: September 28, 2026 at 00:00 Singapore / GMT+8.
@@ -614,11 +635,17 @@ async function verifyPayPalOrder(options: {
     throw new Error('The PayPal payment currency is invalid.')
   }
 
-  if (Math.abs(paidAmount - expectedAmountUsd) > 0.001) {
+  const welcomeDiscount = server === 'v3'
+    ? getV3PaidDiscount(expectedAmountUsd, paidAmount, purchaseUnit.invoice_id) : 0
+  if (welcomeDiscount === null || (server === 'v3'
+    ? purchaseUnit.amount?.currency_code !== 'USD' || Number(purchaseUnit.amount?.value) !== paidAmount
+    : Math.abs(paidAmount - expectedAmountUsd) > 0.001)) {
     throw new Error('The PayPal payment amount does not match the selected package.')
   }
 
   return {
+    paidAmount,
+    welcomeDiscount,
     verifiedAt: (() => {
       const timestamp = Date.parse(String(capture.create_time ?? capture.update_time ?? ''))
       if (!Number.isFinite(timestamp)) throw new Error('The PayPal payment verification time is missing.')
@@ -692,6 +719,7 @@ export default {
         return errorResponse('Method not allowed.', 405)
       }
 
+      const receivedAt = Date.now()
       const contentType = request.headers.get('content-type') ?? ''
 
       if (!contentType.toLowerCase().includes('multipart/form-data')) {
@@ -738,7 +766,12 @@ export default {
       if (server === 'v3' && paymentMethod === 'paddle') {
         return errorResponse('Paddle is not available for PlayCrows V3.')
       }
-      if (server === 'v3' && promoCode) return errorResponse('This redeem code is not available for PlayCrows V3.')
+      if (server === 'v3' && promoCode && promoCode !== V3_WELCOME_CODE) {
+        return errorResponse('This redeem code is not available for PlayCrows V3.')
+      }
+      if (server !== 'v3' && promoCode === V3_WELCOME_CODE) {
+        return errorResponse('V3WELCOME10 is available for PlayCrows V3 only.')
+      }
       // Reject unsupported voucher/server/payment combinations before any
       // receipt storage, provider calls, or donation creation.
       if (promoCode === V1_VOUCHER_CODE) {
@@ -939,7 +972,21 @@ export default {
       let appliedPromoCode: string | null = null
       let discountPercent = 0
 
-      if (promoCode === V1_VOUCHER_CODE) {
+      if (promoCode === V3_WELCOME_CODE) {
+        // Confirmed PayPal payments resolve their price from the provider below.
+        if (paymentMethod !== 'paypal') {
+          if (!isV3WelcomeActive(receivedAt)) {
+            return Response.json({
+              success: false,
+              code: 'V3_WELCOME_PRICE_CHANGED',
+              error: 'V3WELCOME10 is outside its promotion window. If you already paid, contact support with your receipt. Otherwise, remove the code and review the regular price before paying.',
+            }, { status: 409 })
+          }
+          discountPercent = V3_WELCOME_PERCENT
+          appliedPromoCode = V3_WELCOME_CODE
+          finalAmount = roundMoney(expectedAmountUsd * currencyRate * (100 - discountPercent) / 100)
+        }
+      } else if (promoCode === V1_VOUCHER_CODE) {
         // Recheck after catalog validation in case the deadline passed while
         // this request was waiting. Package credit remains at full list price.
         const voucherError = getV1VoucherError(server, paymentMethod)
@@ -1077,6 +1124,11 @@ export default {
           })
           paypalPayerEmail = verification.payerEmail
           paypalVerifiedAt = verification.verifiedAt
+          if (server === 'v3') {
+            expectedPayPalAmountUsd = verification.paidAmount
+            discountPercent = verification.welcomeDiscount
+            appliedPromoCode = discountPercent > 0 ? V3_WELCOME_CODE : null
+          }
         } catch (error) {
           console.error('PayPal payment verification failed:', error)
           return errorResponse(

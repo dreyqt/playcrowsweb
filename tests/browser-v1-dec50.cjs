@@ -35,7 +35,7 @@ async function finish(t,name){
  await t.context.close();count++;console.log('PASS '+name)
 }
 async function payment(page,quantity=2){
- await page.goto(base)
+ await page.goto(base + '/?server=v1')
  const card=page.locator('article.gift-package-card').filter({has:page.getByText('$50',{exact:true})})
  await card.getByRole('button',{name:'Select DECEMBER PACKAGE',exact:true}).click()
  await page.getByRole('spinbutton').fill(String(quantity))
@@ -121,7 +121,7 @@ async function main(){
   }
   for(const locale of ['en','ko','th','pt','zh-TW','ru']){
    const t=await setup({locale,width:390}),{page}=t
-   await page.goto(base)
+   await page.goto(base + '/?server=v1')
    await expect(page.getByText('V1DEC50',{exact:true})).toBeVisible()
    const cutoff=page.locator('time[datetime="2026-12-07T04:00:00.000Z"]')
    await expect(cutoff).toContainText('December 7, 2026')
@@ -136,7 +136,7 @@ async function main(){
   }
   {
    const t=await setup({time:expired}),{page}=t
-   await page.goto(base);await expect(page.getByText('V1DEC50',{exact:true})).toHaveCount(0)
+   await page.goto(base + '/?server=v1');await expect(page.getByText('V1DEC50',{exact:true})).toHaveCount(0)
    await payment(page);await page.getByPlaceholder('Enter redeem code').fill('V1DEC50');await page.getByRole('button',{name:'Apply Code',exact:true}).click()
    await expect(page.getByRole('button',{name:'Remove',exact:true})).toHaveCount(0)
    await expect(page.getByText(/V1DEC50 is available from December 6/)).toBeVisible()
@@ -144,7 +144,7 @@ async function main(){
   }
   {
    const t=await setup({time:'2026-12-06T11:59:59+08:00'}),{page}=t
-   await page.goto(base)
+   await page.goto(base + '/?server=v1')
    const notice=page.getByTestId('v1-event-notice')
    await expect(notice).toContainText('Upcoming')
    await expect(notice).toContainText('December 6, 2026')

@@ -180,7 +180,7 @@ async function mockNetwork(page) {
   return state
 }
 async function openShop(page, server) {
-  await page.goto(baseUrl)
+  await page.goto(baseUrl + '/?server=v1')
   await page.getByRole('button', { name: new RegExp(`PlayCrows ${server.toUpperCase()}`) }).click()
   const tabs = page.locator('.gift-package-tabs button')
   assert.deepEqual(await tabs.allTextContents(), ['Boosting Packs', 'Currency', 'Support Packages', 'September Supply Packages', 'October Packages'])

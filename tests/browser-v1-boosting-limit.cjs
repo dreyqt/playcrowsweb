@@ -50,7 +50,7 @@ async function mockNetwork(page) {
 }
 
 async function openShop(page, server = 'v1') {
-  await page.goto(baseUrl)
+  await page.goto(baseUrl + '/?server=v1')
   await chooseServer(page, server)
 }
 async function chooseServer(page, server) {

@@ -69,7 +69,7 @@ function packageCard(page, amount) {
   return page.locator('article.gift-package-card').filter({ has: page.getByText(price(amount), { exact: true }) })
 }
 async function openShop(page) {
-  await page.goto(baseUrl)
+  await page.goto(baseUrl + '/?server=v1')
   await expect(page.locator('.gift-package-tabs__button--active')).toHaveText('November Packages')
   await expect(page.locator('article.gift-package-card')).toHaveCount(5)
   await expect(page.getByRole('button', { name: /PlayCrows V[12]/ })).toHaveCount(0)

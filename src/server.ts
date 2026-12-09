@@ -1,5 +1,6 @@
 export type PlayCrowsServer = 'v1' | 'v2' | 'v3'
 export const PUBLIC_SHOP_SERVERS = ['v1', 'v3'] as const
+export const V1_SHOP_PATH = '/?server=v1'
 export const V3_SHOP_PATH = '/?server=v3'
 export type PublicShopServer = typeof PUBLIC_SHOP_SERVERS[number]
 

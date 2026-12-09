@@ -23,6 +23,7 @@ import type { GiftPackageCategory } from '../../giftPackageData'
 import { BoostingBonusNotice } from '../BoostingBonusNotice'
 import { DecemberBonusNotice } from '../DecemberBonusNotice'
 import { V1CumulativeEstimate } from '../V1EventNotice'
+import { useV3WelcomeDiscount, V3_WELCOME_CODE, V3_WELCOME_PERCENT } from '../../v3Welcome'
 
 const PAYMENT_LABELS = {
   paypal: 'PayPal',
@@ -56,12 +57,19 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
   const { t } = useI18n()
   const { t: bonusText } = useBonusI18n()
   const paymentLabel = data.paymentMethod ? PAYMENT_LABELS[data.paymentMethod] : t('notSelected')
-  const promoActive = useEarlyPromoActive(server)
-  const promoApplied = promoCode === EARLY_PROMO_CODE && promoActive && isPromoPaymentEligible(data.paymentMethod) && selectedPackageAmount !== null
-  const invalidPromo = Boolean(promoCode) && !promoApplied
+  const v3 = server === 'v3'
+  const earlyPromoActive = useEarlyPromoActive(server)
+  const welcomeDiscount = useV3WelcomeDiscount(server)
+  const capturedV3Payment = v3 && data.paymentMethod === 'paypal' && data.paypalPaymentStatus === 'COMPLETED'
+  const offerCode = v3 ? V3_WELCOME_CODE : EARLY_PROMO_CODE
+  const offerPercent = v3 ? V3_WELCOME_PERCENT : EARLY_PROMO_DISCOUNT_PERCENT
+  const orderCode = capturedV3Payment ? (data.paypalDiscountPercent === V3_WELCOME_PERCENT ? offerCode : null) : promoCode
+  const promoApplied = orderCode === offerCode && selectedPackageAmount !== null &&
+    (v3 ? capturedV3Payment || welcomeDiscount > 0 : earlyPromoActive && isPromoPaymentEligible(data.paymentMethod))
+  const invalidPromo = Boolean(orderCode) && !promoApplied
   const packageQuantity = Math.max(1, Math.floor(Number(data.packageQuantity) || 1))
   const originalPackageAmount = selectedPackageAmount === null ? null : getPackageAmountInCurrency(selectedPackageAmount, data.currency, packageQuantity)
-  const discountedPackageAmount = selectedPackageAmount === null ? null : getDiscountedPackageAmount(selectedPackageAmount, data.currency, packageQuantity)
+  const discountedPackageAmount = selectedPackageAmount === null ? null : getDiscountedPackageAmount(selectedPackageAmount, data.currency, packageQuantity, offerPercent)
   const eventBonusEntitlement = getEventBonusEntitlement(selectedPackageAmount, packageQuantity, server)
   const eventBonusSelectionValid = isEventBonusSelectionValid(server, eventBonusEntitlement, data.eventBonusSelections, eventBonusOptions)
 
@@ -94,8 +102,8 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
           <>
             <SummaryRow label={t('giftPackageCredit')} value={`$${(selectedPackageAmount * packageQuantity * (server === 'v2' && selectedPackageCategory === 'boosting' ? 2 : 1)).toLocaleString()}`} />
             <SummaryRow label={t('originalPayment')} value={formatCurrencyAmount(data.currency, originalPackageAmount)} />
-            <SummaryRow label={t('redeemCode')} value={EARLY_PROMO_CODE} />
-            <SummaryRow label={t('discount')} value={`${EARLY_PROMO_DISCOUNT_PERCENT}%`} />
+            <SummaryRow label={t('redeemCode')} value={offerCode} />
+            <SummaryRow label={t('discount')} value={`${offerPercent}%`} />
             <SummaryRow label={t('amountToPay')} value={formatCurrencyAmount(data.currency, discountedPackageAmount)} />
           </>
         ) : (
@@ -162,7 +170,7 @@ export function StepComplete({ server, data, selectedPackageAmount, selectedPack
         </p>
       </div>
 
-      {invalidPromo && <div role="alert" className="rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/5 px-4 py-3 text-xs leading-5 text-[#ef4444]">{t(data.paymentMethod === 'paypal' ? 'promoPayPalExcluded' : 'promoExpiredReview')}</div>}
+      {invalidPromo && <div role="alert" className="rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/5 px-4 py-3 text-xs leading-5 text-[#ef4444]">{t(v3 ? 'v3WelcomeExpired' : data.paymentMethod === 'paypal' ? 'promoPayPalExcluded' : 'promoExpiredReview')}</div>}
       {submitError && <div role="alert" className="rounded-xl border border-[#ef4444]/35 bg-[#ef4444]/5 px-4 py-3 text-xs leading-5 text-[#ef4444]">{submitError}</div>}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
